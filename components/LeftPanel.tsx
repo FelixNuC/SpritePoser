@@ -1,0 +1,207 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { POSE_PRESETS, type PoseCategory, type PosePresetId, type Vec3 } from "@/lib/mannequin/model";
+import {
+  DEFAULT_LIGHT, MATERIALS, MATERIAL_PARTS,
+  type MaterialId, type Materials, type Palette, type StyleId,
+} from "@/lib/mannequin/render";
+import { ITEMS, ITEM_BY_ID, SLOTS, equippedWeapon, toggleItem, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
+import { isCloth } from "@/lib/mannequin/cloth";
+
+// Los grupos de un arma solo aparecen cuando esa arma está equipada.
+const POSE_GROUPS: { id: PoseCategory; label: string; weapon?: ItemId }[] = [
+  { id: "basicas", label: "Básicas" },
+  { id: "lucha", label: "Lucha" },
+  { id: "pistola", label: "Pistola", weapon: "pistola" },
+  { id: "rifle", label: "Rifle", weapon: "rifle" },
+  { id: "katana", label: "Katana", weapon: "katana" },
+  { id: "bate", label: "Bate", weapon: "bate" },
+  { id: "mandoble", label: "Mandoble", weapon: "mandoble" },
+];
+
+type Props = {
+  onPose: (id: PosePresetId) => void;
+  light: Vec3;
+  onLight: (l: Vec3) => void;
+  materials: Materials;
+  onMaterials: (m: Materials) => void;
+  palette: Palette;
+  style: StyleId;
+  onStyleShaded: () => void;
+  outfit: Outfit;
+  onOutfit: (o: Outfit) => void;
+  clothFixed: boolean;
+  onResetCloth: () => void;
+  physics: boolean;
+};
+
+export default function LeftPanel({
+  onPose, light, onLight, materials, onMaterials, palette, style, onStyleShaded, outfit, onOutfit, clothFixed, onResetCloth, physics,
+}: Props) {
+  const weapon = equippedWeapon(outfit);
+  const shaded = style === "sombreado";
+  const allSame = MATERIAL_PARTS.every((p) => materials[p.id] === materials.head) ? materials.head : null;
+
+  return (
+    <aside className="panel left">
+      <section>
+        <h3>Poses</h3>
+        {POSE_GROUPS.filter((g) => !g.weapon || g.weapon === weapon).map((g) => (
+          <details key={g.id} className="pose-group" open={g.id === "basicas" || !!g.weapon}>
+            <summary>{g.label}</summary>
+            <div className="pose-grid">
+              {POSE_PRESETS.filter((p) => (p.cat ?? "basicas") === g.id).map((p) => (
+                <button key={p.id} className="btn" onClick={() => onPose(p.id)}>{p.label}</button>
+              ))}
+            </div>
+          </details>
+        ))}
+      </section>
+
+      <section>
+        <h3>Equipo</h3>
+        {SLOTS.map((slot) => (
+          <details key={slot.id} className="pose-group">
+            <summary>
+              {slot.label}
+              {outfit.items.some((i) => ITEM_BY_ID[i].slot === slot.id) && <span className="dot-on" />}
+            </summary>
+            <div className="pose-grid">
+              {ITEMS.filter((i) => i.slot === slot.id).map((i) => (
+                <button key={i.id} className={`btn ${outfit.items.includes(i.id) ? "active" : ""}`}
+                  onClick={() => onOutfit(toggleItem(outfit, i.id))}>{i.label}</button>
+              ))}
+            </div>
+          </details>
+        ))}
+        {outfit.items.length > 0 && (
+          <>
+            <div className="subhead">Puesto</div>
+            <div className="equip-list">
+              {outfit.items.map((id) => (
+                <div key={id} className="equip-row">
+                  <input type="color" value={outfit.colors[id] ?? ITEM_BY_ID[id].color} disabled={outfit.usePalette}
+                    title="Color" onChange={(e) => onOutfit({ ...outfit, colors: { ...outfit.colors, [id]: e.target.value } })} />
+                  <span>{ITEM_BY_ID[id].label}</span>
+                  <button className="link" onClick={() => onOutfit(toggleItem(outfit, id))} title="Quitar">Quitar</button>
+                </div>
+              ))}
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={outfit.usePalette} onChange={(e) => onOutfit({ ...outfit, usePalette: e.target.checked })} />
+              Usar la paleta del maniquí
+            </label>
+            {outfit.items.some(isCloth) && (
+              <>
+                <p className="muted small">
+                  {physics ? "Física activa…" : "Mantén el botón derecho y arrastra el maniquí para mover la tela; al soltar, se queda así."}
+                </p>
+                {clothFixed && <button className="btn wide" onClick={onResetCloth}>Dejar caer la tela</button>}
+              </>
+            )}
+            <button className="btn wide" onClick={() => onOutfit({ ...outfit, items: [] })}>Quitar todo</button>
+          </>
+        )}
+      </section>
+
+      <section>
+        <h3>Luz</h3>
+        {!shaded && <ShadedHint onClick={onStyleShaded} />}
+        <div className={shaded ? "" : "dimmed"}>
+          <LightPad light={light} onChange={onLight} palette={palette} />
+          <div className="row">
+            <button className={`btn ${light.z > 0 ? "active" : ""}`} onClick={() => onLight({ ...light, z: -light.z })}
+              title="La luz viene de detrás del maniquí">Contraluz</button>
+            <button className="btn" onClick={() => onLight(DEFAULT_LIGHT)}>Restablecer</button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h3>Materiales</h3>
+        {!shaded && <ShadedHint onClick={onStyleShaded} />}
+        <div className={shaded ? "" : "dimmed"}>
+          <div className="subhead">Todo el cuerpo</div>
+          <div className="seg wrap">
+            {MATERIALS.map((m) => (
+              <button key={m.id} className={`btn ${allSame === m.id ? "active" : ""}`}
+                onClick={() => onMaterials(Object.fromEntries(MATERIAL_PARTS.map((p) => [p.id, m.id])) as Materials)}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div className="subhead">Por partes</div>
+          {MATERIAL_PARTS.map((p) => (
+            <label key={p.id} className="field">
+              <span>{p.label}</span>
+              <select value={materials[p.id]} onChange={(e) => onMaterials({ ...materials, [p.id]: e.target.value as MaterialId })}>
+                {MATERIALS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+      </section>
+    </aside>
+  );
+}
+
+function ShadedHint({ onClick }: { onClick: () => void }) {
+  return (
+    <p className="muted small">
+      Solo se aplica con el estilo Sombreado. <button className="link" onClick={onClick}>Activarlo</button>
+    </p>
+  );
+}
+
+/** Almohadilla de luz: arrastra el punto para elegir de dónde viene la luz. Muestra una esfera de prueba. */
+function LightPad({ light, onChange, palette }: { light: Vec3; onChange: (l: Vec3) => void; palette: Palette }) {
+  const padRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const back = light.z > 0;
+
+  // Esfera pixel art de previsualización.
+  useEffect(() => {
+    const N = 24;
+    const ctx = canvasRef.current!.getContext("2d")!;
+    const img = ctx.createImageData(N, N);
+    const rgb = palette.colors.map((h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; });
+    const [OUT, , SHADOW, BASE, LIGHTC] = rgb;
+    const r = N / 2 - 1.5;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const vx = x + 0.5 - N / 2, vy = y + 0.5 - N / 2;
+      const d2 = vx * vx + vy * vy;
+      let c: number[] | null = null;
+      if (d2 <= r * r) {
+        const h = Math.sqrt(r * r - d2);
+        const lit = (vx * light.x + vy * light.y - h * light.z) / r;
+        c = lit > 0.7 ? LIGHTC : lit < 0.15 ? SHADOW : BASE;
+      } else if (d2 <= (r + 1) * (r + 1)) c = OUT;
+      if (c) { const p = (y * N + x) * 4; img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = 255; }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [light, palette]);
+
+  const setFrom = (e: React.PointerEvent) => {
+    const rect = padRef.current!.getBoundingClientRect();
+    let x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    let y = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+    const m = Math.hypot(x, y);
+    if (m > 0.98) { x = (x / m) * 0.98; y = (y / m) * 0.98; }
+    const z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
+    onChange({ x, y, z: back ? z : -z });
+  };
+
+  return (
+    <div
+      ref={padRef}
+      className="lightpad"
+      onPointerDown={(e) => { (e.target as Element).setPointerCapture(e.pointerId); setFrom(e); }}
+      onPointerMove={(e) => { if (e.buttons) setFrom(e); }}
+      title="Arrastra para mover la luz"
+    >
+      <canvas ref={canvasRef} width={24} height={24} />
+      <span className="lightdot" style={{ left: `${(light.x + 1) * 50}%`, top: `${(light.y + 1) * 50}%` }} />
+    </div>
+  );
+}
