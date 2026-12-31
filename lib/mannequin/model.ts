@@ -48,20 +48,20 @@ type BoneDef = {
 };
 
 export const BONES: BoneDef[] = [
-  { id: "spine", label: "Abdomen", handle: "Cintura", parent: null, group: "torso", part: "torso", visible: true, draggable: true, depth: 0.8, restWorldDeg: -90 },
-  { id: "chest", label: "Pecho", handle: "Base del cuello", parent: "spine", group: "torso", part: "torso", visible: true, draggable: true, depth: 0.72, restWorldDeg: -90 },
+  { id: "spine", label: "Abdomen", handle: "Diafragma", parent: null, group: "torso", part: "torso", visible: true, draggable: true, joystick: "chest", depth: 0.8, restWorldDeg: -90 },
+  { id: "chest", label: "Pecho", handle: "Base del cuello", controls: "spine", parent: "spine", group: "torso", part: "torso", visible: true, draggable: true, depth: 0.72, restWorldDeg: -90 },
   { id: "neck", label: "Cuello", handle: "Cuello", parent: "chest", group: "neck", part: "torso", visible: true, draggable: true, restWorldDeg: -90 },
   { id: "head", label: "Cabeza", handle: "Cabeza", parent: "neck", group: "head", part: "head", visible: true, draggable: true, inset: true, restWorldDeg: -90 },
 
   { id: "clavL", label: "Hombro izq.", handle: "Hombro izq.", parent: "chest", group: "shoulder", part: "armL", visible: false, draggable: true, joystick: "upperArmL", restWorldDeg: 180 },
   { id: "upperArmL", label: "Brazo izq.", handle: "Codo izq.", controls: "forearmL", parent: "clavL", group: "upperArm", part: "armL", visible: true, draggable: true, restWorldDeg: 102 },
   { id: "forearmL", label: "Antebrazo izq.", handle: "Muñeca izq.", controls: "handL", parent: "upperArmL", group: "forearm", part: "armL", visible: true, draggable: true, restWorldDeg: 96, restSwingDeg: 8 },
-  { id: "handL", label: "Mano izq.", parent: "forearmL", group: "hand", part: "armL", visible: true, draggable: false, restWorldDeg: 93 },
+  { id: "handL", label: "Mano izq.", handle: "Mano izq.", parent: "forearmL", group: "hand", part: "armL", visible: true, draggable: true, joystick: "handL", restWorldDeg: 93 },
 
   { id: "clavR", label: "Hombro der.", handle: "Hombro der.", parent: "chest", group: "shoulder", part: "armR", visible: false, draggable: true, joystick: "upperArmR", restWorldDeg: 0 },
   { id: "upperArmR", label: "Brazo der.", handle: "Codo der.", controls: "forearmR", parent: "clavR", group: "upperArm", part: "armR", visible: true, draggable: true, restWorldDeg: 78 },
   { id: "forearmR", label: "Antebrazo der.", handle: "Muñeca der.", controls: "handR", parent: "upperArmR", group: "forearm", part: "armR", visible: true, draggable: true, restWorldDeg: 84, restSwingDeg: 8 },
-  { id: "handR", label: "Mano der.", parent: "forearmR", group: "hand", part: "armR", visible: true, draggable: false, restWorldDeg: 87 },
+  { id: "handR", label: "Mano der.", handle: "Mano der.", parent: "forearmR", group: "hand", part: "armR", visible: true, draggable: true, joystick: "handR", restWorldDeg: 87 },
 
   { id: "pelvis", label: "Pelvis", handle: "Pelvis", parent: null, group: "hip", part: "torso", visible: false, draggable: false, restWorldDeg: -90 },
   { id: "hipL", label: "Cadera izq.", handle: "Cadera izq.", parent: "pelvis", group: "hip", part: "legL", visible: false, draggable: true, joystick: "thighL", restWorldDeg: 180 },
@@ -220,7 +220,7 @@ export function normAngle(a: number) {
 export type Vec3 = { x: number; y: number; z: number };
 export type Mat3 = number[]; // fila mayor, 9 elementos
 
-const mul = (a: Mat3, b: Mat3): Mat3 => {
+export const mul = (a: Mat3, b: Mat3): Mat3 => {
   const o = new Array(9);
   for (let r = 0; r < 3; r++)
     for (let c = 0; c < 3; c++) o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
@@ -231,9 +231,9 @@ export const apply = (m: Mat3, v: Vec3): Vec3 => ({
   y: m[3] * v.x + m[4] * v.y + m[5] * v.z,
   z: m[6] * v.x + m[7] * v.y + m[8] * v.z,
 });
-const rotX = (a: number): Mat3 => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, -s, 0, s, c]; };
-const rotY = (a: number): Mat3 => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 1, 0, -s, 0, c]; };
-const rotZ = (a: number): Mat3 => { const c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, s, c, 0, 0, 0, 1]; };
+export const rotX = (a: number): Mat3 => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, -s, 0, s, c]; };
+export const rotY = (a: number): Mat3 => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 1, 0, -s, 0, c]; };
+export const rotZ = (a: number): Mat3 => { const c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, s, c, 0, 0, 0, 1]; };
 const X: Vec3 = { x: 1, y: 0, z: 0 }, Y: Vec3 = { x: 0, y: 1, z: 0 }, Z: Vec3 = { x: 0, y: 0, z: 1 };
 
 /** Píxeles por unidad para una resolución y preset dados. */
@@ -484,6 +484,66 @@ export function mirrorPose(p: Pose, resolution: number): Pose {
   return { ...p, x: resolution - p.x, yaw: -p.yaw, rotation: -p.rotation, angles, swing, twist };
 }
 
+// ---------- Límites articulares ----------
+// Rangos de movimiento aproximados de una persona flexible (en grados, ángulos locales):
+// a = plano frontal del padre, s = adelante (+) / atrás (-), t = torsión. Se definen para el lado
+// derecho; el izquierdo es su reflejo (a y t cambian de signo). `bend` limita la flexión total.
+type Range = [number, number];
+type Limit = { a?: Range; s?: Range; t?: Range; bend?: number };
+const LIMITS_R: Partial<Record<string, Limit>> = {
+  pelvis: { a: [-40, 40], s: [-60, 60], t: [-60, 60] },
+  spine: { a: [-40, 40], s: [-35, 90], t: [-45, 45] },
+  chest: { a: [-35, 35], s: [-30, 50], t: [-45, 45] },
+  neck: { a: [-35, 35], s: [-55, 50], t: [-50, 50] },
+  head: { a: [-30, 30], s: [-40, 40], t: [-45, 45] },
+  // Hombro: casi todo el rango; lo que lo frena de verdad es el propio cuerpo (hitbox).
+  upperArm: { a: [-130, 160], s: [-75, 180], t: [-90, 90] },
+  // Codo: bisagra que no se hiperextiende (la flexión lateral equivale a girar el húmero).
+  forearm: { a: [-150, 150], s: [-5, 155], t: [-90, 90], bend: 155 },
+  // Muñeca: a = flexión (+, hacia la palma) / extensión; s = desviación hacia el pulgar (+) / meñique (-).
+  hand: { a: [-75, 80], s: [-50, 30], t: [-25, 25] },
+  thigh: { a: [-5, 115], s: [-40, 135], t: [-50, 50] },
+  // Rodilla: bisagra hacia atrás.
+  shin: { a: [-8, 8], s: [-155, 2], t: [-30, 30] },
+  // Tobillo: 72° es el pie apoyado; menos = punta estirada, más = punta hacia la espinilla.
+  foot: { a: [-25, 25], s: [25, 115], t: [-20, 20] },
+};
+
+/** Límites (en radianes) de un hueso, o null si es fijo / sin límite. */
+export function jointLimits(id: BoneId): { a?: Range; s?: Range; t?: Range; bend?: number } | null {
+  const side = id.endsWith("L") ? -1 : id.endsWith("R") ? 1 : 0;
+  const key = side ? id.slice(0, -1) : id;
+  const l = LIMITS_R[key];
+  if (!l) return null;
+  const r = (v: Range | undefined, flip: boolean): Range | undefined =>
+    v && (flip && side < 0 ? [-v[1] * DEG, -v[0] * DEG] : [v[0] * DEG, v[1] * DEG]);
+  return { a: r(l.a, true), s: r(l.s, false), t: r(l.t, true), bend: l.bend && l.bend * DEG };
+}
+
+const clampR = (v: number, r?: Range) => (r ? Math.max(r[0], Math.min(r[1], v)) : v);
+
+/** Ajusta la pose a los límites articulares. */
+export function clampPose(p: Pose): Pose {
+  const angles = { ...p.angles }, swing = { ...p.swing }, twist = { ...p.twist };
+  for (const b of BONES) {
+    const l = jointLimits(b.id);
+    if (!l) continue;
+    let a = clampR(normAngle(angles[b.id]), l.a), s = clampR(normAngle(swing[b.id]), l.s);
+    if (l.bend && Math.acos(Math.cos(a) * Math.cos(s)) > l.bend) {
+      // Flexión total excesiva: reduce los dos ejes en proporción.
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 20; i++) {
+        const m = (lo + hi) / 2;
+        if (Math.acos(Math.cos(a * m) * Math.cos(s * m)) > l.bend) hi = m; else lo = m;
+      }
+      a *= lo; s *= lo;
+    }
+    angles[b.id] = a; swing[b.id] = s;
+    twist[b.id] = clampR(normAngle(twist[b.id] ?? 0), l.t);
+  }
+  return { ...p, angles, swing, twist };
+}
+
 const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -525,9 +585,11 @@ export type PosePresetId =
   | "karate" | "kungfu" | "boxeo" | "luchador" | "sumo" | "bestia" | "muaythai"
   | "energia" | "gancho" | "patada_alta" | "barrido" | "bloqueo"
   // Armas
-  | "pistola_apuntar" | "pistola_dos" | "pistola_baja" | "pistola_alto" | "rifle_apuntar" | "rifle_guardia" | "katana_media" | "katana_alta" | "katana_corte" | "bate_listo" | "bate_hombro" | "mandoble_guardia" | "mandoble_hombro" | "mandoble_golpe";
+  | "pistola_apuntar" | "pistola_dos" | "pistola_baja" | "pistola_alto" | "rifle_apuntar" | "rifle_guardia" | "katana_media" | "katana_alta" | "katana_corte" | "bate_listo" | "bate_hombro" | "mandoble_guardia" | "mandoble_hombro" | "mandoble_golpe"
+  | "sable_guardia" | "sable_alta" | "sable_corte"
+  | "herramienta_alzar" | "herramienta_golpe" | "herramienta_trabajar" | "herramienta_frente";
 
-export type PoseCategory = "basicas" | "lucha" | "pistola" | "rifle" | "katana" | "bate" | "mandoble";
+export type PoseCategory = "basicas" | "lucha" | "pistola" | "rifle" | "katana" | "bate" | "mandoble" | "sable" | "herramienta";
 
 export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory; spec: PoseSpec }[] = [
   { id: "reposo", label: "Reposo", spec: {} },
@@ -603,10 +665,11 @@ export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory
   },
   {
     id: "agachado", label: "Agachado", spec: {
-      spine: { s: 28 }, chest: { s: 8 }, neck: { s: -20 },
-      thighL: { w: 100, s: 110 }, shinL: { w: 90, s: -140 },
-      thighR: { w: 80, s: 110 }, shinR: { w: 90, s: -140 },
-      upperArmL: { s: 40 }, forearmL: { s: 30 }, upperArmR: { s: 40 }, forearmR: { s: 30 },
+      spine: { s: 28 }, chest: { s: 8 }, neck: { w: -77, s: -10, t: 37 }, head: { w: -82, s: -22 },
+      upperArmL: { s: 41, t: -5 }, forearmL: { w: 99, s: 29, t: 1 }, handL: { w: 96, s: 1 },
+      upperArmR: { s: 39, t: -54 }, forearmR: { w: 107, s: 13, t: -2 }, handR: { w: 107, s: -3 },
+      thighL: { w: 97, s: 105, t: -13 }, shinL: { w: 95, s: -138, t: -12 }, footL: { w: 91, s: 88 },
+      thighR: { w: 85, s: 105, t: 21 }, shinR: { w: 80, s: -138, t: 22 }, footR: { w: 82, s: 88 },
     },
   },
   // ---------- Lucha ----------
@@ -614,9 +677,10 @@ export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory
   // La pelvis (torsión, ladeo e inclinación) y el torso giran en sentidos opuestos para dar dinamismo.
   {
     id: "karate", label: "Karate", cat: "lucha", spec: {
-      pelvis: { w: -84, s: 6, t: 28 }, spine: { s: 12, t: -8 }, chest: { t: -14 }, neck: { s: -10 }, head: { t: -8 },
-      thighL: { w: 100, s: 60 }, shinL: { s: -70 }, thighR: { w: 86, s: -24 }, shinR: { s: -32 },
-      upperArmL: { w: 98, s: 55 }, forearmL: { s: 70 }, upperArmR: { w: 80, s: 20 }, forearmR: { s: 130 },
+      spine: { s: 12, t: -8 }, chest: { t: -14 }, neck: { s: -10 }, head: { t: -2 }, upperArmL: { w: 98, s: 55 },
+      forearmL: { s: 70 }, upperArmR: { w: 80, s: 20 }, forearmR: { s: 130 }, pelvis: { w: -84, s: 6, t: 28 },
+      thighL: { w: 100, s: 60 }, shinL: { w: 92, s: -70 }, footL: { w: 92 }, thighR: { w: 86, s: -24 },
+      shinR: { s: -32 },
     },
   },
   {
@@ -637,24 +701,29 @@ export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory
   },
   {
     id: "luchador", label: "Luchador", cat: "lucha", spec: {
-      pelvis: { w: -84, t: 10 }, spine: { w: -95, s: 18 }, chest: { t: -12 }, neck: { s: -18 },
-      thighL: { w: 116, s: 42 }, shinL: { w: 94, s: -56 }, thighR: { w: 62, s: 30 }, shinR: { w: 86, s: -44 },
-      upperArmL: { w: 168, s: 40 }, forearmL: { w: 185, s: 80 }, upperArmR: { w: 28, s: 20 }, forearmR: { w: 20, s: 60 },
+      spine: { w: -95, s: 18 }, chest: { t: -12 }, neck: { w: -82, t: 9 }, head: { w: -89, s: -26 },
+      upperArmL: { w: 169, s: 39, t: 3 }, forearmL: { w: 161, s: 81, t: 26 }, handL: { w: 81, s: -50 },
+      upperArmR: { w: 28, s: 20, t: -1 }, forearmR: { w: 22, s: 60, t: 21 }, handR: { s: 17 },
+      pelvis: { w: -84, t: 10 }, thighL: { w: 116, s: 42, t: 9 }, shinL: { w: 108, s: -58, t: -16 },
+      footL: { w: 100, s: 73 }, thighR: { w: 61, s: 30, t: -18 }, shinR: { w: 69, s: -49, t: 16 },
+      footR: { w: 94, s: 69 },
     },
   },
   {
     id: "sumo", label: "Sumo", cat: "lucha", spec: {
-      pelvis: { w: -86, t: 12 }, spine: { w: -93, s: 16 }, chest: { t: -14 }, neck: { s: -16 },
-      thighL: { w: 152, s: 32 }, shinL: { w: 98, s: -36 }, thighR: { w: 28, s: 28 }, shinR: { w: 82, s: -32 },
-      upperArmL: { w: 118, s: 26 }, forearmL: { w: 100, s: 22 }, upperArmR: { w: 80, s: 75 }, forearmR: { w: 82, s: 10 },
-      handR: { s: -75 },
+      spine: { w: -93, s: 16 }, chest: { t: -14 }, neck: { s: -16 }, upperArmL: { w: 118, s: 26 },
+      forearmL: { w: 100, s: 22 }, upperArmR: { w: 79, s: 75, t: 22 }, forearmR: { w: 77, s: 10, t: 13 },
+      handR: { w: 143, s: -50 }, pelvis: { w: -86, t: 12 }, thighL: { w: 152, s: 34, t: 43 },
+      shinL: { w: 144, s: -64, t: -30 }, footL: { w: 119, s: 64 }, thighR: { w: 28, s: 30, t: -47 },
+      shinR: { w: 36, s: -63, t: 30 }, footR: { w: 61, s: 63 },
     },
   },
   {
     id: "bestia", label: "Bestia", cat: "lucha", spec: {
-      pelvis: { s: 12, t: 6 }, spine: { w: -92, s: 68 }, chest: { s: 20 }, neck: { s: -70 }, head: { s: -20 },
-      thighL: { w: 108, s: 30 }, shinL: { w: 92, s: -40 }, thighR: { w: 74, s: 24 }, shinR: { w: 88, s: -36 },
-      upperArmL: { w: 108, s: 88 }, forearmL: { w: 108, s: -4 }, upperArmR: { w: 72, s: 82 }, forearmR: { w: 72, s: 4 },
+      spine: { w: -92, s: 68 }, chest: { s: 20 }, neck: { s: -55 }, head: { s: -40 }, upperArmL: { w: 108, s: 88 },
+      forearmL: { w: 108, s: -4 }, upperArmR: { w: 72, s: 82 }, forearmR: { w: 72, s: 4 }, pelvis: { s: 12, t: 6 },
+      thighL: { w: 108, s: 30, t: 9 }, shinL: { w: 100, s: -42, t: -13 }, footL: { w: 100 },
+      thighR: { w: 74, s: 24, t: -8 }, shinR: { w: 82, s: -37, t: 6 }, footR: { w: 97, s: 71 },
     },
   },
   {
@@ -666,10 +735,12 @@ export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory
   },
   {
     id: "energia", label: "Bola de energía", cat: "lucha", spec: {
-      pelvis: { w: -84, s: 8, t: -24 }, spine: { s: 14, t: -10 }, chest: { t: -14 }, neck: { s: -12 },
-      thighL: { w: 100, s: 58 }, shinL: { s: -62 }, thighR: { w: 84, s: -34 }, shinR: { s: -8 },
-      upperArmL: { w: 76, s: 72 }, forearmL: { w: 76, s: 0 }, handL: { w: 76, s: -80 }, upperArmR: { w: 104, s: 72 },
-      forearmR: { w: 104, s: 0 }, handR: { w: 104, s: 80 },
+      spine: { s: 14, t: -10 }, chest: { t: -14 }, neck: { w: -99, s: -9, t: -16 }, head: { w: -89, s: -8 },
+      upperArmL: { w: 76, s: 72, t: 1 }, forearmL: { w: 76, s: 1, t: -40 }, handL: { w: 1, s: -50 },
+      upperArmR: { w: 103, s: 72, t: 9 }, forearmR: { w: 104, s: 1, t: 48 }, handR: { w: 29, s: 30 },
+      pelvis: { w: -84, s: 8, t: -24 }, thighL: { w: 102, s: 58, t: 9 }, shinL: { w: 103, s: -63, t: -5 },
+      footL: { w: 79, s: 69 }, thighR: { w: 83, s: -33, t: -38 }, shinR: { w: 83, s: -13, t: 30 },
+      footR: { w: 108, s: 70 },
     },
   },
   {
@@ -689,10 +760,10 @@ export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory
   },
   {
     id: "barrido", label: "Barrido", cat: "lucha", spec: {
-      pelvis: { w: -82, t: 26 }, spine: { w: -98, s: 72 }, chest: { s: 10 }, neck: { s: -62 },
-      thighL: { w: 102, s: 78 }, shinL: { s: 4 }, footL: { s: 10 }, thighR: { w: 80, s: 118 }, shinR: { s: -150 },
-      // con el torso tan inclinado, la mano delantera apoya justo en el suelo
-      upperArmL: { w: 100, s: 18 }, forearmL: { w: 100, s: 0 }, upperArmR: { w: 80, s: 0 }, forearmR: { s: 120 },
+      pelvis: { w: -82, s: 10, t: 26 }, spine: { w: -98, s: 52 }, chest: { s: 10 }, neck: { s: -50 },
+      thighL: { w: 102, s: 72 }, shinL: { s: 2 }, footL: { s: 30 }, thighR: { w: 80, s: 118 }, shinR: { s: -150 },
+      // el brazo trasero va por fuera de la rodilla flexionada
+      upperArmL: { w: 100, s: 18 }, forearmL: { w: 100, s: 0 }, upperArmR: { w: 60, s: 10 }, forearmR: { s: 120 },
     },
   },
   {
@@ -708,116 +779,156 @@ export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory
   // para que la mano agarre el arma, el arma apunte donde debe y, a dos manos, la otra mano agarre el mango.
   {
     id: "pistola_apuntar", label: "Apuntar", cat: "pistola", spec: {
-      pelvis: { w: -86, t: -18 }, spine: { t: -8 }, chest: { t: -22 }, neck: { t: 16 }, head: { s: -4, t: 10 },
-      thighL: { w: 97, s: 10 }, shinL: { s: -14 }, thighR: { w: 86, s: -12 }, shinR: { s: -10 },
-      upperArmL: { w: 104, s: -4 }, forearmL: { w: 104, s: 18 }, upperArmR: { w: -12, s: 40, t: 0 },
-      forearmR: { w: -12, s: 64, t: -8 }, handR: { w: -12, s: -44 },
+      spine: { t: -8 }, chest: { t: -22 }, neck: { t: 16 }, head: { s: -4, t: 10 }, upperArmL: { w: 104, s: -4 },
+      forearmL: { w: 104, s: 18 }, upperArmR: { w: 64, s: 60, t: -38 }, forearmR: { w: 70, s: 50, t: 5 },
+      handR: { w: 54, s: -20, t: 12 }, pelvis: { w: -86, t: -18 }, thighL: { w: 97, s: 10 }, shinL: { s: -14 },
+      thighR: { w: 86, s: -12 }, shinR: { s: -10 },
     },
   },
   {
     id: "pistola_dos", label: "Apuntar a dos manos", cat: "pistola", spec: {
-      pelvis: { w: -88, t: -6 }, spine: { s: 8 }, chest: { t: -6 }, neck: { s: -8, t: 4 }, head: { s: -4 },
+      spine: { s: 8 }, chest: { t: -6 }, neck: { s: -8, t: 4 }, head: { s: -4 }, upperArmL: { w: 39, s: 75, t: -41 },
+      forearmL: { w: 22, s: 19, t: 49 }, handL: { w: 89, s: -50 }, upperArmR: { w: 91, s: 64, t: 21 },
+      forearmR: { w: 102, s: 61, t: 13 }, handR: { w: 78, s: -30, t: -10 }, pelvis: { w: -88, t: -6 },
       thighL: { w: 97, s: 14 }, shinL: { s: -24 }, thighR: { w: 84, s: -10 }, shinR: { s: -16 },
-      upperArmR: { w: 18, s: 68, t: 6 }, forearmR: { w: 18, s: 80, t: 13 }, handR: { w: 18, s: -63 },
-      upperArmL: { w: 195, s: 74, t: 5 }, forearmL: { w: 195, s: 72, t: 0 }, handL: { w: 195, s: 0 },
     },
   },
   {
     id: "pistola_baja", label: "Pistola baja", cat: "pistola", spec: {
-      pelvis: { w: -87, t: -8 }, spine: { s: 6 }, chest: { t: -6 }, neck: { s: -6 }, thighL: { w: 97, s: 10 },
-      shinL: { s: -18 }, thighR: { w: 84, s: -8 }, shinR: { s: -14 }, upperArmR: { w: 111, s: 15, t: 0 },
-      forearmR: { w: 111, s: 65, t: 17 }, handR: { w: 101, s: -29 }, upperArmL: { w: 244, s: 112, t: 0 },
-      forearmL: { w: 244, s: 50, t: 0 }, handL: { w: 244, s: 0 },
+      spine: { s: 6 }, chest: { t: -6 }, neck: { s: -6 }, upperArmL: { w: 260, s: 137, t: 20 },
+      forearmL: { w: -71, s: -5, t: -5 }, handL: { w: -70, s: 26 }, upperArmR: { w: 94, s: 33, t: 27 },
+      forearmR: { s: 43, t: -1 }, handR: { w: 80, s: -34, t: -25 }, pelvis: { w: -87, t: -8 },
+      thighL: { w: 97, s: 10 }, shinL: { s: -18 }, thighR: { w: 84, s: -8 }, shinR: { s: -14 },
     },
   },
   {
     id: "pistola_alto", label: "Pistola en alto", cat: "pistola", spec: {
-      pelvis: { w: -84, t: -10 }, spine: { s: -2 }, chest: { w: -92, t: -10 }, neck: { t: -14 }, head: { t: -10 },
-      thighL: { w: 99, s: 4 }, thighR: { w: 84, s: -4 }, shinR: { s: -8 }, upperArmL: { w: 106, s: -6 },
-      forearmL: { w: 106, s: 14 }, upperArmR: { w: 103, s: 48, t: 17 }, forearmR: { w: 103, s: 150, t: 0 },
-      handR: { w: 103, s: -21 },
+      spine: { s: -2 }, chest: { w: -92, t: -10 }, neck: { t: -14 }, head: { t: -10 }, upperArmL: { w: 106, s: -6 },
+      forearmL: { w: 106, s: 14 }, upperArmR: { w: 88, s: 17, t: 35 }, forearmR: { w: 120, s: 141, t: 36 },
+      handR: { w: 122, s: 30, t: 20 }, pelvis: { w: -84, t: -10 }, thighL: { w: 99, s: 4 }, shinL: { w: 91 },
+      footL: { w: 91 }, thighR: { w: 84, s: -4 }, shinR: { s: -8 },
     },
   },
   {
     id: "rifle_apuntar", label: "Apuntar", cat: "rifle", spec: {
-      pelvis: { w: -86, t: -24 }, spine: { s: 6, t: -10 }, chest: { t: -20 }, neck: { s: -12, t: 18 }, head: { t: 6 },
-      thighL: { w: 98, s: 16 }, shinL: { s: -18 }, thighR: { w: 84, s: -14 }, shinR: { s: -12 },
-      upperArmR: { w: 149, s: -1, t: -8 }, forearmR: { w: 149, s: 148, t: 1 }, handR: { w: 149, s: -29 },
-      upperArmL: { w: 186, s: 134, t: 0 }, forearmL: { w: 186, s: 3, t: 0 }, handL: { w: 186, s: 0 },
+      spine: { s: 6, t: 10 }, chest: { t: 20 }, neck: { s: 6, t: -26 }, head: { s: 4, t: -12 },
+      upperArmL: { w: 77, s: 88, t: 33 }, forearmL: { w: 75, s: 2, t: -1 }, handL: { w: 106, s: -15 },
+      upperArmR: { w: 59, s: 64, t: 38 }, forearmR: { w: 76, s: 95, t: -8 }, handR: { w: 49, s: -34, t: -24 },
+      pelvis: { w: -86, t: 20 }, thighL: { w: 98, s: 16 }, shinL: { s: -18 }, thighR: { w: 84, s: -14 },
+      shinR: { s: -12 },
     },
   },
   {
     id: "rifle_guardia", label: "En guardia", cat: "rifle", spec: {
-      pelvis: { w: -87, t: -14 }, spine: { s: 6 }, chest: { t: -8 }, neck: { s: -6, t: 8 }, thighL: { w: 97, s: 10 },
-      shinL: { s: -16 }, thighR: { w: 84, s: -8 }, shinR: { s: -14 }, upperArmR: { w: 89, s: -24, t: 15 },
-      forearmR: { w: 89, s: 105, t: 0 }, handR: { w: 89, s: -8 }, upperArmL: { w: 66, s: 42, t: 0 },
-      forearmL: { w: 66, s: 3, t: -2 }, handL: { w: 66, s: 0 },
+      spine: { s: 6, t: 10 }, chest: { t: 18 }, neck: { s: -4, t: -24 }, head: { t: -10 },
+      upperArmL: { w: 81, s: 45, t: 87 }, forearmL: { w: 79, s: -2, t: 1 }, handL: { w: 82, s: 2 },
+      upperArmR: { w: 76, s: 33, t: 47 }, forearmR: { w: 106, s: 75, t: -14 }, handR: { w: 78, s: -26, t: 7 },
+      pelvis: { w: -87, t: 18 }, thighL: { w: 97, s: 10 }, shinL: { s: -16 }, thighR: { w: 84, s: -8 },
+      shinR: { s: -14 },
     },
   },
   {
     id: "katana_media", label: "Guardia media", cat: "katana", spec: {
-      pelvis: { w: -88, t: 8 }, spine: { s: 4 }, chest: { t: -4 }, neck: { s: -4 }, thighR: { w: 86, s: 24 },
-      shinR: { s: -28 }, thighL: { w: 96, s: -16 }, shinL: { s: -14 }, footL: { s: 95 },
-      upperArmR: { w: 125, s: 49, t: -5 }, forearmR: { w: 125, s: 31, t: 27 }, handR: { w: 125, s: -42 },
-      upperArmL: { w: 89, s: 24, t: -42 }, forearmL: { w: 89, s: 62, t: 0 }, handL: { w: 89, s: 0 },
+      spine: { s: 4 }, chest: { t: -4 }, neck: { s: -4 }, upperArmL: { w: 89, s: 26, t: -44 },
+      forearmL: { w: 61, s: 66, t: 11 }, handL: { w: 113, s: -49 }, upperArmR: { w: 86, s: 32, t: -13 },
+      forearmR: { w: 136, s: 44, t: 3 }, handR: { w: 136, s: -39 }, pelvis: { w: -88, t: 8 },
+      thighL: { w: 96, s: -16 }, shinL: { s: -14 }, footL: { s: 95 }, thighR: { w: 86, s: 24 }, shinR: { s: -28 },
     },
   },
   {
     id: "katana_alta", label: "Guardia alta", cat: "katana", spec: {
-      pelvis: { w: -88, t: 8 }, spine: { s: -2 }, neck: { s: -2 }, thighR: { w: 86, s: 24 }, shinR: { s: -28 },
-      thighL: { w: 96, s: -16 }, shinL: { s: -14 }, footL: { s: 95 }, upperArmR: { w: 58, s: 140, t: -20 },
-      forearmR: { w: 58, s: 80, t: 0 }, handR: { w: 58, s: -62 }, upperArmL: { w: 133, s: 108, t: 21 },
-      forearmL: { w: 133, s: 92, t: 0 }, handL: { w: 133, s: -4 },
+      spine: { s: -2 }, neck: { s: -2 }, upperArmL: { w: 88, s: 128, t: -90 }, forearmL: { w: -62, s: 136 },
+      handL: { w: -45, s: 9 }, upperArmR: { w: 91, s: 146, t: 22 }, forearmR: { w: 107, s: 21, t: -60 },
+      handR: { w: 136, s: -29, t: 10 }, pelvis: { w: -88, t: 8 }, thighL: { w: 96, s: -16 }, shinL: { s: -14 },
+      footL: { s: 95 }, thighR: { w: 86, s: 24 }, shinR: { s: -28 },
     },
   },
   {
     id: "katana_corte", label: "Corte", cat: "katana", spec: {
-      pelvis: { w: -86, s: 8, t: 12 }, spine: { s: 18 }, chest: { t: -6 }, neck: { s: -16 }, thighR: { w: 86, s: 56 },
-      shinR: { s: -62 }, thighL: { w: 96, s: -28 }, shinL: { s: -6 }, footL: { s: 100 },
-      upperArmR: { w: 122, s: 44, t: 0 }, forearmR: { w: 122, s: 54, t: 0 }, handR: { w: 122, s: -73 },
-      upperArmL: { w: 48, s: 3, t: 0 }, forearmL: { w: 48, s: 85, t: -2 }, handL: { w: 48, s: 0 },
+      spine: { s: 18 }, chest: { t: -6 }, neck: { s: -16 }, upperArmL: { w: 76, s: 51, t: -42 },
+      forearmL: { w: 216, s: 108, t: 24 }, handL: { w: 136, s: 30 }, upperArmR: { w: 70, s: 70, t: -4 },
+      forearmR: { w: 91, s: 35, t: -76 }, handR: { w: 54, s: -50, t: 25 }, pelvis: { w: -86, s: 8, t: 12 },
+      thighL: { w: 96, s: -28 }, shinL: { s: -6 }, footL: { s: 100 }, thighR: { w: 86, s: 56 }, shinR: { s: -62 },
     },
   },
   {
     id: "bate_listo", label: "Listo para batear", cat: "bate", spec: {
-      pelvis: { w: -88, t: -6 }, spine: { s: 12 }, chest: { t: -14 }, neck: { s: -10, t: -30 }, head: { t: -30 },
-      thighL: { w: 106, s: 10 }, shinL: { s: -24 }, thighR: { w: 76, s: 12 }, shinR: { s: -26 },
-      upperArmR: { w: 78, s: 19, t: 24 }, forearmR: { w: 78, s: 137, t: 0 }, handR: { w: 78, s: 2 },
-      upperArmL: { w: 194, s: 78, t: -4 }, forearmL: { w: 194, s: 100, t: 0 }, handL: { w: 194, s: 0 },
+      spine: { s: 12 }, chest: { t: -14 }, neck: { s: -10, t: -30 }, head: { t: -30 },
+      upperArmL: { w: 73, s: 55, t: -77 }, forearmL: { w: 97, s: 93, t: -14 }, handL: { w: 48 },
+      upperArmR: { w: 26, s: 24, t: -24 }, forearmR: { w: -3, s: 154, t: -65 }, handR: { w: -77, s: 6, t: -4 },
+      pelvis: { w: -88, t: -6 }, thighL: { w: 106, s: 10 }, shinL: { w: 98, s: -24 }, footL: { w: 98 },
+      thighR: { w: 76, s: 12 }, shinR: { w: 84, s: -26 }, footR: { w: 84 },
     },
   },
   {
     id: "bate_hombro", label: "Al hombro", cat: "bate", spec: {
-      pelvis: { w: -85, t: -6 }, chest: { t: -4 }, neck: { t: 6 }, thighL: { w: 97, s: -6 }, shinL: { s: -6 },
-      thighR: { w: 84, s: 8 }, shinR: { s: -12 }, upperArmL: { w: 104, s: -4 }, forearmL: { w: 104, s: 18 },
-      upperArmR: { w: -62, s: 77, t: 2 }, forearmR: { w: -62, s: 111, t: -12 }, handR: { w: -62, s: 35 },
+      chest: { t: -4 }, neck: { t: 6 }, upperArmL: { w: 104, s: -4 }, forearmL: { w: 104, s: 18 },
+      upperArmR: { w: 87, s: -11, t: -29 }, forearmR: { w: 26, s: 133, t: -57 }, handR: { w: -22, s: 30, t: -25 },
+      pelvis: { w: -85, t: -6 }, thighL: { w: 97, s: -6 }, shinL: { s: -6 }, thighR: { w: 84, s: 8 },
+      shinR: { s: -12 },
     },
   },
   {
     id: "mandoble_guardia", label: "Guardia", cat: "mandoble", spec: {
-      pelvis: { w: -88, t: 10 }, spine: { s: 6 }, neck: { s: -6 }, thighR: { w: 86, s: 30 }, shinR: { s: -34 },
-      thighL: { w: 97, s: -20 }, shinL: { s: -12 }, footL: { s: 95 }, upperArmR: { w: 120, s: 15, t: 16 },
-      forearmR: { w: 120, s: 97, t: 15 }, handR: { w: 123, s: -50 }, upperArmL: { w: 101, s: 3, t: -45 },
-      forearmL: { w: 101, s: 90, t: 0 }, handL: { w: 101, s: 0 },
+      spine: { s: 6 }, neck: { s: -6 }, upperArmL: { w: 88, s: 28, t: -40 }, forearmL: { w: 62, s: 53, t: -29 },
+      handL: { w: -18, s: -50 }, upperArmR: { w: 90, s: 29, t: 23 }, forearmR: { w: 91, s: 67, t: -66 },
+      handR: { w: 89, s: -38, t: 24 }, pelvis: { w: -88, t: 10 }, thighL: { w: 97, s: -20 }, shinL: { s: -12 },
+      footL: { s: 95 }, thighR: { w: 86, s: 30 }, shinR: { s: -34 },
     },
   },
   {
     id: "mandoble_hombro", label: "Al hombro", cat: "mandoble", spec: {
-      pelvis: { w: -86, t: -8 }, spine: { s: 4 }, chest: { t: -8 }, neck: { t: 8 }, thighL: { w: 97, s: -8 },
-      shinL: { s: -8 }, thighR: { w: 84, s: 10 }, shinR: { s: -14 }, upperArmR: { w: 14, s: 60, t: 45 },
-      forearmR: { w: 14, s: 118, t: -1 }, handR: { w: 14, s: 21 }, upperArmL: { w: 212, s: 91, t: -22 },
-      forearmL: { w: 212, s: 71, t: 0 }, handL: { w: 212, s: 0 },
+      spine: { s: 4 }, chest: { t: -8 }, neck: { t: 8 }, upperArmL: { w: 256, s: 129, t: 6 },
+      forearmL: { w: -58, s: 2, t: 12 }, handL: { w: -86, s: 24 }, upperArmR: { w: 86, s: 2, t: -31 },
+      forearmR: { w: 25, s: 127, t: -71 }, handR: { w: 84, s: 30, t: 25 }, pelvis: { w: -86, t: -8 },
+      thighL: { w: 97, s: -8 }, shinL: { s: -8 }, thighR: { w: 84, s: 10 }, shinR: { s: -14 },
     },
   },
   {
     id: "mandoble_golpe", label: "Golpe", cat: "mandoble", spec: {
-      pelvis: { w: -85, s: 10, t: 14 }, spine: { s: 24 }, chest: { t: -8 }, neck: { s: -20 }, thighR: { w: 86, s: 62 },
-      shinR: { s: -66 }, thighL: { w: 96, s: -30 }, shinL: { s: -4 }, footL: { s: 100 },
-      upperArmR: { w: -78, s: 114, t: 80 }, forearmR: { w: -78, s: 0, t: 23 }, handR: { w: -53, s: -66 },
-      upperArmL: { w: 46, s: 0, t: 0 }, forearmL: { w: 46, s: 85, t: 0 }, handL: { w: 46, s: 7 },
+      spine: { s: 24 }, chest: { t: -8 }, neck: { s: -20 }, upperArmL: { w: 82, s: 45, t: -44 },
+      forearmL: { w: 36, s: 80, t: -2 }, handL: { w: 111, s: -50 }, upperArmR: { w: 247, s: 104, t: -17 },
+      forearmR: { w: 226, s: -5, t: 90 }, handR: { w: 212, s: -50, t: 25 }, pelvis: { w: -85, s: 10, t: 14 },
+      thighL: { w: 96, s: -30 }, footL: { s: 100 }, thighR: { w: 86, s: 62 }, shinR: { s: -66 },
+    },
+  },
+  // ---------- Herramientas (cualquiera, en la mano derecha) ----------
+  {
+    id: "herramienta_alzar", label: "Alzar", cat: "herramienta", spec: {
+      spine: { s: 4 }, chest: { t: -8 }, neck: { s: 4 }, upperArmR: { w: -14, s: 7, t: -69 },
+      forearmR: { w: 21, s: 116, t: -43 }, handR: { w: 101, s: 30, t: -25 }, pelvis: { w: -88, t: -8 },
+      thighL: { w: 96, s: 10 }, shinL: { s: -8 }, thighR: { w: 85, s: -6 }, shinR: { s: -6 },
+    },
+  },
+  {
+    id: "herramienta_golpe", label: "Golpear", cat: "herramienta", spec: {
+      spine: { s: 16 }, chest: { t: -8 }, neck: { s: 12 }, head: { s: 10 }, upperArmL: { w: 76, s: 59, t: -17 },
+      forearmL: { w: 73, s: 4, t: 1 }, handL: { w: 77, s: -4 }, upperArmR: { w: 109, s: 68, t: -2 },
+      forearmR: { w: 113, s: 2, t: -37 }, handR: { w: 89, s: -50, t: 25 }, pelvis: { w: -88, t: -8 },
+      thighL: { w: 96, s: 10 }, shinL: { s: -8 }, thighR: { w: 85, s: -6 }, shinR: { s: -6 },
+    },
+  },
+  {
+    id: "herramienta_trabajar", label: "Trabajar", cat: "herramienta", spec: {
+      spine: { s: 8 }, chest: { t: -8 }, neck: { s: 14 }, upperArmL: { w: 110, s: 35, t: -4 },
+      forearmL: { w: 30, s: 81, t: 17 }, handL: { w: 105, s: 11 }, upperArmR: { w: 33, s: 62, t: 4 },
+      forearmR: { w: -90, s: 124, t: 90 }, handR: { w: 251, s: -50, t: 25 }, pelvis: { w: -88, t: -8 },
+      thighL: { w: 96, s: 10 }, shinL: { s: -8 }, thighR: { w: 85, s: -6 }, shinR: { s: -6 },
+    },
+  },
+  {
+    id: "herramienta_frente", label: "Al frente", cat: "herramienta", spec: {
+      spine: { s: 4 }, chest: { t: -8 }, upperArmR: { s: 60, t: -61 }, forearmR: { w: 129, s: 16, t: -86 },
+      handR: { w: 163, s: -50, t: -25 }, pelvis: { w: -88, t: -8 }, thighL: { w: 96, s: 10 }, shinL: { s: -8 },
+      thighR: { w: 85, s: -6 }, shinR: { s: -6 },
     },
   },
 ];
+
+// Espada láser: el mango se agarra igual que el de la katana (a dos manos), así que comparte sus guardias.
+for (const [id, from, label] of [
+  ["sable_guardia", "katana_media", "Guardia media"], ["sable_alta", "katana_alta", "Guardia alta"], ["sable_corte", "katana_corte", "Corte"],
+] as const) POSE_PRESETS.push({ id, label, cat: "sable", spec: POSE_PRESETS.find((p) => p.id === from)!.spec });
 
 /** Ángulos locales (angles/swing) de una pose predefinida. */
 export function presetAngles(id: PosePresetId): { angles: Pose["angles"]; swing: Pose["swing"]; twist: Pose["twist"] } {
@@ -833,7 +944,9 @@ export function presetAngles(id: PosePresetId): { angles: Pose["angles"]; swing:
     angles[b.id] = normAngle(world[b.id] - parentWorld);
     swing[b.id] = (spec[b.id]?.s ?? b.restSwingDeg ?? 0) * DEG;
   }
-  return { angles, swing, twist };
+  // Siempre dentro de los límites articulares.
+  const c = clampPose({ x: 0, y: 0, yaw: 0, pitch: 0, rotation: 0, angles, swing, twist });
+  return { angles: c.angles, swing: c.swing, twist: c.twist };
 }
 
 /** Punto más bajo de los pies (en px del sprite) en una pose dada. */

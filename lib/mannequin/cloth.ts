@@ -1,15 +1,17 @@
-// Tela: capa, gabardina y túnica como mallas de partículas (Verlet + restricciones de distancia).
+// Tela: capa, gabardina, túnica y falda como mallas de partículas (Verlet + restricciones de distancia).
 // La parte alta va sujeta al cuerpo (sigue la pose); la baja cuelga por gravedad y choca con el cuerpo.
 // Todo se calcula en el mundo (sin cámara), en píxeles del sprite.
 //
-// - Sin estado guardado, la tela se "deja caer" (drape) en reposo cada vez que cambia la pose.
-// - Con el botón derecho se simula con inercia (simStep) y al soltar se guarda el resultado en
-//   coordenadas locales del personaje (toLocal), para que se quede así aunque gire la cámara o el maniquí.
+// - La gravedad siempre actúa en el mundo: la tela cae hacia el suelo (a los pies del maniquí) sea cual sea
+//   la pose, y se apoya en un suelo a la altura del punto más bajo del cuerpo.
+// - Sin estado guardado, la tela se deja caer (drape) desde su forma inicial cada vez que cambia la pose.
+// - Con el botón derecho se simula con inercia (simStep); al soltar sigue cayendo hasta asentarse y se guarda
+//   en coordenadas locales del personaje (toLocal). Esa forma guardada también vuelve a caer con la gravedad.
 
 import { BONE_BY_ID, apply, orientMatrix, type BoneId, type Pose, type Skeleton, type Vec3 } from "./model";
 import type { ItemId } from "./equipment";
 
-export const CLOTH_ITEMS: ItemId[] = ["capa", "gabardina", "tunica"];
+export const CLOTH_ITEMS: ItemId[] = ["capa", "gabardina", "tunica", "falda"];
 export const isCloth = (id: ItemId) => CLOTH_ITEMS.includes(id);
 
 export type ClothRig = {
@@ -21,6 +23,8 @@ export type ClothRig = {
   stiff: Float64Array;
   colliders: Collider[];
   U: number; // píxeles por unidad
+  /** Altura (y del mundo, hacia abajo) del suelo: el punto más bajo del cuerpo. */
+  floor: number;
   /** Lado de fuera de la tela: +1 o -1 según el sentido de la malla. */
   outward: number;
 };
@@ -99,6 +103,14 @@ export function rigFor(item: ItemId, sk: Skeleton): ClothRig | null {
       freeRows = 3; freeLen = k.boneLen("thighL") * 0.6; flare = 0.3;
       break;
     }
+    case "falda": {
+      // Sujeta a la cintura y la cadera; el vuelo cae libre hasta la rodilla.
+      wrap = true;
+      thetas = Array.from({ length: 20 }, (_, i) => (-90 + (360 * i) / 20) * DEG);
+      pinnedRows = [(th) => ring("spine", 0.32, th, 1.16, 1.2), (th) => ring("spine", 0.1, th, 1.24, 1.36)];
+      freeRows = 4; freeLen = k.boneLen("thighL") * 0.78; flare = 0.55;
+      break;
+    }
     case "capa": {
       // Cubre la espalda y los hombros; solo la línea de hombros va sujeta.
       thetas = Array.from({ length: 15 }, (_, i) => (-25 + (230 * i) / 14) * DEG);
@@ -153,7 +165,7 @@ export function rigFor(item: ItemId, sk: Skeleton): ClothRig | null {
     const d = k.depthOf(id);
     colliders.push({ a: k.B(id).start, b: k.B(id).end, r0: k.B(id).r0 * m, r1: k.B(id).r1 * m, ...(d !== 1 ? { lat: k.lat(id), back: k.back(id), depth: d } : {}) });
   };
-  for (const id of ["spine", "chest", "neck", "head", "upperArmL", "upperArmR", "forearmL", "forearmR", "thighL", "thighR", "shinL", "shinR"] as BoneId[]) cap(id, id.startsWith("thigh") ? 1.08 : 1);
+  for (const id of ["spine", "chest", "neck", "head", "upperArmL", "upperArmR", "forearmL", "forearmR", "thighL", "thighR", "shinL", "shinR", "footL", "footR"] as BoneId[]) cap(id, id.startsWith("thigh") ? 1.08 : 1);
   for (const v of [...sk.glutes, ...sk.bust]) colliders.push({ a: v.center, b: v.center, r0: v.r, r1: v.r });
 
   // Sentido "hacia fuera" de la malla (para distinguir el forro).
@@ -163,7 +175,11 @@ export function rigFor(item: ItemId, sk: Skeleton): ClothRig | null {
   const radial = sub(get(i0), k.at("chest", 1));
   const outward = dot(nrm, radial) >= 0 ? 1 : -1;
 
-  return { cols, rows, wrap, pinned, rest, cons, len: L, stiff: new Float64Array(stiff), colliders, U, outward };
+  // Suelo: el punto más bajo del cuerpo (normalmente la planta de los pies).
+  let floor = -Infinity;
+  for (const b of Object.values(sk.bones)) floor = Math.max(floor, b.start.y + b.r0, b.end.y + b.r1);
+
+  return { cols, rows, wrap, pinned, rest, cons, len: L, stiff: new Float64Array(stiff), colliders, U, floor, outward };
 }
 
 // ---------- Solver ----------
@@ -190,6 +206,9 @@ function satisfy(rig: ClothRig, P: Float64Array, iters: number) {
 function collide(rig: ClothRig, P: Float64Array) {
   const margin = rig.U * 0.016;
   const n = rig.pinned.length;
+  // Suelo
+  const fy = rig.floor - rig.U * 0.006;
+  for (let i = 0; i < n; i++) if (!rig.pinned[i] && P[i * 3 + 1] > fy) P[i * 3 + 1] = fy;
   for (const c of rig.colliders) {
     const ab = sub(c.b, c.a), l2 = dot(ab, ab);
     const rMax = Math.max(c.r0, c.r1) + margin;
@@ -225,24 +244,38 @@ function collide(rig: ClothRig, P: Float64Array) {
 
 const GRAVITY: Vec3 = { x: 0, y: 1, z: 0 }; // en el mundo, y hacia abajo
 
-/** Caída en reposo desde la forma inicial (sin inercia). */
-export function drape(rig: ClothRig, start?: Float64Array, iters = 70): Float64Array {
+/**
+ * Caída por gravedad hasta el reposo, con algo de inercia para que la tela "caiga" de verdad
+ * (si el maniquí está tumbado o inclinado, cuelga hacia el suelo en vez de seguir al cuerpo).
+ */
+export function drape(rig: ClothRig, start?: Float64Array, steps = 60, iters = 3): Float64Array {
   const P = start ? Float64Array.from(start) : Float64Array.from(rig.rest);
   pin(rig, P);
-  const g = rig.U * 0.01;
-  for (let it = 0; it < iters; it++) {
-    for (let i = 0; i < rig.pinned.length; i++) if (!rig.pinned[i]) { P[i * 3] += GRAVITY.x * g; P[i * 3 + 1] += GRAVITY.y * g; P[i * 3 + 2] += GRAVITY.z * g; }
-    satisfy(rig, P, 2);
+  const prev = Float64Array.from(P);
+  const g = rig.U * 0.0035;
+  for (let it = 0; it < steps; it++) {
+    // Al final, sin inercia: se asienta sin oscilar.
+    const keep = it < steps - 12 ? 0.88 : 0;
+    verlet(rig, P, prev, keep, g);
+    pin(rig, P);
+    satisfy(rig, P, iters);
   }
   return P;
 }
 
-/** Recoloca una forma guardada sobre la pose actual (sin gravedad): solo corrige estiramientos y colisiones. */
-export function relax(rig: ClothRig, P0: Float64Array, iters = 8): Float64Array {
-  const P = Float64Array.from(P0);
-  pin(rig, P);
-  satisfy(rig, P, iters);
-  return P;
+/** Integración de Verlet con gravedad y rozamiento con el suelo. */
+function verlet(rig: ClothRig, P: Float64Array, prev: Float64Array, keep: number, g: number, vMax = Infinity) {
+  const fy = rig.floor - rig.U * 0.006;
+  for (let i = 0; i < rig.pinned.length; i++) {
+    if (rig.pinned[i]) continue;
+    let vx = (P[i * 3] - prev[i * 3]) * keep, vy = (P[i * 3 + 1] - prev[i * 3 + 1]) * keep, vz = (P[i * 3 + 2] - prev[i * 3 + 2]) * keep;
+    // En el suelo la tela no resbala.
+    if (P[i * 3 + 1] >= fy - 1e-6) { vx *= 0.3; vz *= 0.3; }
+    const v = Math.hypot(vx, vy, vz);
+    if (v > vMax) { vx *= vMax / v; vy *= vMax / v; vz *= vMax / v; }
+    prev[i * 3] = P[i * 3]; prev[i * 3 + 1] = P[i * 3 + 1]; prev[i * 3 + 2] = P[i * 3 + 2];
+    P[i * 3] += vx + GRAVITY.x * g; P[i * 3 + 1] += vy + GRAVITY.y * g; P[i * 3 + 2] += vz + GRAVITY.z * g;
+  }
 }
 
 function pin(rig: ClothRig, P: Float64Array) {
@@ -253,16 +286,7 @@ function pin(rig: ClothRig, P: Float64Array) {
 export function simStep(rig: ClothRig, P: Float64Array, prev: Float64Array, dt: number) {
   const g = rig.U * 9 * dt * dt; // gravedad (alturas de maniquí / s²), algo exagerada para que la tela pese
   // Rozamiento con el aire: la tela pierde velocidad rápido y no sale volando.
-  const damp = Math.pow(0.04, dt);
-  const vMax = rig.U * 2.2 * dt; // velocidad máxima por paso
-  for (let i = 0; i < rig.pinned.length; i++) {
-    if (rig.pinned[i]) continue;
-    let vx = (P[i * 3] - prev[i * 3]) * damp, vy = (P[i * 3 + 1] - prev[i * 3 + 1]) * damp, vz = (P[i * 3 + 2] - prev[i * 3 + 2]) * damp;
-    const v = Math.hypot(vx, vy, vz);
-    if (v > vMax) { vx *= vMax / v; vy *= vMax / v; vz *= vMax / v; }
-    prev[i * 3] = P[i * 3]; prev[i * 3 + 1] = P[i * 3 + 1]; prev[i * 3 + 2] = P[i * 3 + 2];
-    P[i * 3] += vx; P[i * 3 + 1] += vy + g; P[i * 3 + 2] += vz;
-  }
+  verlet(rig, P, prev, Math.pow(0.04, dt), g, rig.U * 2.2 * dt);
   pin(rig, P);
   for (let i = 0; i < rig.pinned.length; i++) if (rig.pinned[i]) for (let a = 0; a < 3; a++) prev[i * 3 + a] = P[i * 3 + a];
   satisfy(rig, P, 10);
@@ -292,8 +316,32 @@ export function fromLocal(pose: Pose, U: number, L: Float32Array): Float64Array 
   return out;
 }
 
-/** Posición de la tela para dibujar: la forma guardada (recolocada) o, si no hay, la caída en reposo. */
-export function clothPositions(rig: ClothRig, pose: Pose, saved?: Float32Array): Float64Array {
-  if (saved && saved.length === rig.rest.length) return relax(rig, fromLocal(pose, rig.U, saved));
+/** Mayor desplazamiento de una partícula en el último paso (para saber si la tela ya se ha asentado). */
+export function motion(P: Float64Array, prev: Float64Array) {
+  let m = 0;
+  for (let i = 0; i < P.length; i += 3) m = Math.max(m, Math.hypot(P[i] - prev[i], P[i + 1] - prev[i + 1], P[i + 2] - prev[i + 2]));
+  return m;
+}
+
+/** ¿Misma postura (ángulos y orientación)? La posición no importa: la tela se guarda en coordenadas locales. */
+export function samePosture(a: Pose, b: Pose) {
+  const eq = (x: Record<string, number>, y: Record<string, number>) => Object.keys(x).every((k) => Math.abs(x[k] - (y[k] ?? 0)) < 1e-6);
+  return Math.abs(a.yaw - b.yaw) < 1e-6 && Math.abs(a.pitch - b.pitch) < 1e-6 && Math.abs(a.rotation - b.rotation) < 1e-6
+    && eq(a.angles, b.angles) && eq(a.swing, b.swing) && eq(a.twist ?? {}, b.twist ?? {});
+}
+
+/**
+ * Posición de la tela para dibujar.
+ * - Con forma guardada y la misma postura con la que se guardó (o mientras se simula): tal cual, sin saltos.
+ * - Con forma guardada pero otra postura: vuelve a caer con la gravedad desde esa forma, conservando pliegues
+ *   (con la misma rigidez que la simulación, para que no se estire).
+ * - Sin forma guardada: caída desde la forma inicial.
+ */
+export function clothPositions(rig: ClothRig, pose: Pose, saved?: Float32Array, live = false, savedPose?: Pose): Float64Array {
+  if (saved && saved.length === rig.rest.length) {
+    const P = fromLocal(pose, rig.U, saved);
+    if (live || (savedPose && samePosture(pose, savedPose))) { pin(rig, P); satisfy(rig, P, 2); return P; }
+    return drape(rig, P, 30, 10);
+  }
   return drape(rig);
 }

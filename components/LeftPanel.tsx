@@ -3,14 +3,15 @@
 import { useEffect, useRef } from "react";
 import { POSE_PRESETS, type PoseCategory, type PosePresetId, type Vec3 } from "@/lib/mannequin/model";
 import {
-  DEFAULT_LIGHT, MATERIALS, MATERIAL_PARTS,
-  type MaterialId, type Materials, type Palette, type StyleId,
+  DEFAULT_LIGHT, MATERIALS, MATERIAL_PARTS, defaultEmission,
+  type Emission, type MaterialId, type Materials, type Palette, type StyleId,
 } from "@/lib/mannequin/render";
-import { ITEMS, ITEM_BY_ID, SLOTS, equippedWeapon, toggleItem, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
+import { ITEMS, ITEM_BY_ID, OUTFITS, SLOTS, applyOutfit, equippedTool, equippedWeapon, toggleItem, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
 import { isCloth } from "@/lib/mannequin/cloth";
+import { HAND_POSES, type HandPoseId } from "@/lib/mannequin/hand";
 
 // Los grupos de un arma solo aparecen cuando esa arma está equipada.
-const POSE_GROUPS: { id: PoseCategory; label: string; weapon?: ItemId }[] = [
+const POSE_GROUPS: { id: PoseCategory; label: string; weapon?: ItemId | "herramienta" }[] = [
   { id: "basicas", label: "Básicas" },
   { id: "lucha", label: "Lucha" },
   { id: "pistola", label: "Pistola", weapon: "pistola" },
@@ -18,14 +19,22 @@ const POSE_GROUPS: { id: PoseCategory; label: string; weapon?: ItemId }[] = [
   { id: "katana", label: "Katana", weapon: "katana" },
   { id: "bate", label: "Bate", weapon: "bate" },
   { id: "mandoble", label: "Mandoble", weapon: "mandoble" },
+  { id: "sable", label: "Espada láser", weapon: "sable" },
+  { id: "herramienta", label: "Herramienta", weapon: "herramienta" }, // cualquier herramienta
 ];
 
 type Props = {
+  kind: "humano" | "mano" | "objeto";
+  onHandPose: (id: HandPoseId) => void;
+  /** El objeto actual emite luz (líquido luminoso, llama, rayo…). */
+  propGlows: boolean;
   onPose: (id: PosePresetId) => void;
   light: Vec3;
   onLight: (l: Vec3) => void;
   materials: Materials;
   onMaterials: (m: Materials) => void;
+  emission: Emission;
+  onEmission: (e: Emission) => void;
   palette: Palette;
   style: StyleId;
   onStyleShaded: () => void;
@@ -37,17 +46,31 @@ type Props = {
 };
 
 export default function LeftPanel({
-  onPose, light, onLight, materials, onMaterials, palette, style, onStyleShaded, outfit, onOutfit, clothFixed, onResetCloth, physics,
+  kind, onHandPose, propGlows, onPose, light, onLight, materials, onMaterials, emission, onEmission, palette, style, onStyleShaded, outfit, onOutfit, clothFixed, onResetCloth, physics,
 }: Props) {
   const weapon = equippedWeapon(outfit);
+  const tool = equippedTool(outfit);
+  const held = (w?: ItemId | "herramienta") => !w || w === weapon || (w === "herramienta" && !!tool);
   const shaded = style === "sombreado";
   const allSame = MATERIAL_PARTS.every((p) => materials[p.id] === materials.head) ? materials.head : null;
+  const bodyGlows = MATERIAL_PARTS.some((p) => materials[p.id] === "luz");
+  const human = kind === "humano";
+  const hasLight = (bodyGlows && kind !== "objeto") || (human && weapon === "sable") || propGlows;
 
   return (
     <aside className="panel left">
+      {kind === "mano" && (
+        <section>
+          <h3>Poses de la mano</h3>
+          <div className="pose-grid">
+            {HAND_POSES.map((p) => <button key={p.id} className="btn" onClick={() => onHandPose(p.id)}>{p.label}</button>)}
+          </div>
+        </section>
+      )}
+      {human && (
       <section>
         <h3>Poses</h3>
-        {POSE_GROUPS.filter((g) => !g.weapon || g.weapon === weapon).map((g) => (
+        {POSE_GROUPS.filter((g) => held(g.weapon)).map((g) => (
           <details key={g.id} className="pose-group" open={g.id === "basicas" || !!g.weapon}>
             <summary>{g.label}</summary>
             <div className="pose-grid">
@@ -58,9 +81,20 @@ export default function LeftPanel({
           </details>
         ))}
       </section>
+      )}
 
+      {human && (
       <section>
         <h3>Equipo</h3>
+        <details className="pose-group">
+          <summary>Atuendos</summary>
+          <div className="pose-grid">
+            {OUTFITS.map((o) => (
+              <button key={o.id} className="btn" title={o.items.map((i) => ITEM_BY_ID[i].label).join(", ")}
+                onClick={() => onOutfit(applyOutfit(outfit, o.id))}>{o.label}</button>
+            ))}
+          </div>
+        </details>
         {SLOTS.map((slot) => (
           <details key={slot.id} className="pose-group">
             <summary>
@@ -104,6 +138,7 @@ export default function LeftPanel({
           </>
         )}
       </section>
+      )}
 
       <section>
         <h3>Luz</h3>
@@ -122,17 +157,18 @@ export default function LeftPanel({
         <h3>Materiales</h3>
         {!shaded && <ShadedHint onClick={onStyleShaded} />}
         <div className={shaded ? "" : "dimmed"}>
-          <div className="subhead">Todo el cuerpo</div>
-          <div className="seg wrap">
+          {kind === "objeto" && <p className="muted small">Cada objeto tiene sus propios materiales (cristal, cerámica, metal…). Sus colores y si brilla se eligen en Modelo.</p>}
+          {kind !== "objeto" && <div className="subhead">{kind === "mano" ? "Toda la mano" : "Todo el cuerpo"}</div>}
+          {kind !== "objeto" && <div className="seg wrap">
             {MATERIALS.map((m) => (
               <button key={m.id} className={`btn ${allSame === m.id ? "active" : ""}`}
                 onClick={() => onMaterials(Object.fromEntries(MATERIAL_PARTS.map((p) => [p.id, m.id])) as Materials)}>
                 {m.label}
               </button>
             ))}
-          </div>
-          <div className="subhead">Por partes</div>
-          {MATERIAL_PARTS.map((p) => (
+          </div>}
+          {human && <div className="subhead">Por partes</div>}
+          {human && MATERIAL_PARTS.map((p) => (
             <label key={p.id} className="field">
               <span>{p.label}</span>
               <select value={materials[p.id]} onChange={(e) => onMaterials({ ...materials, [p.id]: e.target.value as MaterialId })}>
@@ -140,9 +176,37 @@ export default function LeftPanel({
               </select>
             </label>
           ))}
+          {hasLight && (
+            <>
+              <div className="subhead">Luz emitida</div>
+              {bodyGlows && kind !== "objeto" && (
+                <label className="field">
+                  <span>Color ({kind === "mano" ? "mano" : "cuerpo"})</span>
+                  <input type="color" value={emission.color} onChange={(e) => onEmission({ ...emission, color: e.target.value })} />
+                </label>
+              )}
+              {human && weapon === "sable" && <p className="muted small">El color de la hoja (y de su luz) se cambia en Equipo.</p>}
+              {kind === "objeto" && <p className="muted small">La luz es del color del objeto (o de su líquido).</p>}
+              <Range label="Alcance" value={emission.range} min={0} max={0.6} step={0.01} onChange={(v) => onEmission({ ...emission, range: v })} />
+              <Range label="Intensidad" value={emission.strength} min={0} max={1} step={0.01} onChange={(v) => onEmission({ ...emission, strength: v })} />
+              <button className="btn wide" onClick={() => onEmission(defaultEmission())}>Restablecer luz</button>
+            </>
+          )}
         </div>
       </section>
     </aside>
+  );
+}
+
+function Range({ label, value, min, max, step, onChange }: {
+  label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void;
+}) {
+  return (
+    <label className="slider">
+      <span className="slider-label">{label}</span>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="slider-value">{Math.round((value / max) * 100)}%</span>
+    </label>
   );
 }
 

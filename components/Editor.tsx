@@ -4,13 +4,35 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BONES, BONE_BY_ID, PRESETS, SIZE_GROUPS,
   type BodySettings, type BoneId, type Camera, type Orientation, type Pose, type PosePresetId, type PresetId, type Vec3,
-  defaultBody, defaultCamera, defaultPose, facingSide, feetBottom, legLengthPx, mirrorPose as mirror, normAngle, presetAngles,
-  rotateToward, solve, viewToWorld, worldToView,
+  clampPose, defaultBody, defaultCamera, defaultPose, facingSide, feetBottom, jointLimits, legLengthPx, mirrorPose as mirror, normAngle,
+  presetAngles, projectPoint, rotateToward, solve, viewToWorld, worldToView,
 } from "@/lib/mannequin/model";
-import { DEFAULT_LIGHT, PALETTES, STYLES, defaultMaterials, renderFrame, renderSprite, type StyleId } from "@/lib/mannequin/render";
+import { constrainStep } from "@/lib/mannequin/collision";
+import {
+  HAND_BONE_BY_ID, HAND_HANDLES, HAND_POSES, clampHand, constrainHandStep, defaultHandPlacement, defaultHandPose, defaultHandSettings,
+  dragAxes, fingerChain, handPreset, rotateHandToward, solveHand, type HandBoneId, type HandPose, type HandPoseId, type HandSettings,
+} from "@/lib/mannequin/hand";
+import {
+  ANIMATED, PROPS, PROP_BY_ID, PROP_CATEGORIES, PUDDLE_THICK, defaultPropPlacement, defaultPropSettings, emptySpill, liquidUp, propScale,
+  liquidEnergy, liquidWaves, restAnim, stepAnim, type PropAnim, type PropId, type PropSettings, type Spill,
+} from "@/lib/mannequin/props";
+import { capacity, fullVolume, lowestRim, rimCrest, vesselProfile } from "@/lib/mannequin/liquid";
+import { apply as applyM, orientMatrix } from "@/lib/mannequin/model";
+import type { Subject } from "@/lib/mannequin/render";
+
+/** Tipo de modelo que se edita. */
+type Kind = "humano" | "mano" | "objeto";
+const KINDS: { id: Kind; label: string }[] = [
+  { id: "humano", label: "Humano" },
+  { id: "mano", label: "Mano" },
+  { id: "objeto", label: "Objeto" },
+];
+/** Estado que guarda el historial (deshacer/rehacer). */
+type Snap = { pose: Pose; hand: HandPose };
+import { DEFAULT_LIGHT, PALETTES, STYLES, defaultEmission, defaultMaterials, renderFrame, renderSprite, type StyleId } from "@/lib/mannequin/render";
 import LeftPanel from "@/components/LeftPanel";
 import { emptyOutfit, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
-import { clothPositions, isCloth, rigFor, simStep, toLocal } from "@/lib/mannequin/cloth";
+import { clothPositions, isCloth, motion, rigFor, simStep, toLocal } from "@/lib/mannequin/cloth";
 
 const RESOLUTIONS = [16, 24, 32, 48, 64, 96, 128, 256];
 type Tool = "pose" | "move" | "rotate" | "pan";
@@ -51,14 +73,16 @@ const PELVIS_RING = 13; // radio en px de pantalla del anillo de la pelvis
 type View = { zoom: number; panX: number; panY: number };
 type Drag =
   | { kind: "bone"; id: BoneId }
-  | { kind: "joy"; id: BoneId; sx: number; sy: number; angle: number; swing: number }
+  | { kind: "joy"; id: BoneId; sx: number; sy: number; angle: number; swing: number; twist: number }
   | { kind: "pelvis"; sx: number; sy: number; angle: number; swing: number; twist: number }
   | { kind: "move"; sx: number; sy: number; ox: number; oy: number; oz: number }
   | {
       kind: "rotate"; target: Target; lx: number; ly: number; lt: number; vYaw: number; vPitch: number;
       rawYaw: number; committed: boolean;
     }
-  | { kind: "pan"; sx: number; sy: number; ox: number; oy: number };
+  | { kind: "pan"; sx: number; sy: number; ox: number; oy: number }
+  | { kind: "hbone"; id: HandBoneId }
+  | { kind: "hjoy"; sx: number; sy: number; angle: number; swing: number; twist: number };
 
 /** Qué se gira: la cámara (toda la escena) o el personaje (su orientación en el mundo). */
 type Target = "camera" | "pose";
@@ -83,9 +107,13 @@ export default function Editor({ username }: { username: string }) {
   const [camera, setCamera] = useState<Camera>(defaultCamera);
   const [light, setLight] = useState<Vec3>(DEFAULT_LIGHT); // en el mundo
   const [materials, setMaterials] = useState(defaultMaterials);
+  const [emission, setEmission] = useState(defaultEmission);
   const [outfit, setOutfitRaw] = useState<Outfit>(emptyOutfit);
   // Forma de cada tela fijada con la física (coordenadas locales del personaje).
   const [cloth, setCloth] = useState<Partial<Record<ItemId, Float32Array>>>({});
+  // Postura con la que se guardó la tela: mientras no cambie, la tela se dibuja exactamente como quedó.
+  const [clothPose, setClothPose] = useState<Pose | undefined>(undefined);
+  const [physics, setPhysics] = useState(false); // simulación de la tela en marcha
   const setOutfit = (o: Outfit) => {
     setOutfitRaw(o);
     setCloth((c) => Object.fromEntries(Object.entries(c).filter(([k]) => o.items.includes(k as ItemId))));
@@ -93,8 +121,32 @@ export default function Editor({ username }: { username: string }) {
   const [view, setView] = useState<View>({ zoom: 8, panX: 0, panY: 0 });
   const [exportScale, setExportScale] = useState(1);
   const [exportTrim, setExportTrim] = useState(false);
-  const [past, setPast] = useState<Pose[]>([]);
-  const [future, setFuture] = useState<Pose[]>([]);
+  const [past, setPast] = useState<Snap[]>([]);
+  const [future, setFuture] = useState<Snap[]>([]);
+
+  // ---------- Modelo: humano, mano u objeto ----------
+  const [kind, setKind] = useState<Kind>("humano");
+  const [handPose, setHandPose] = useState<HandPose>(defaultHandPose);
+  const [handSettings, setHandSettings] = useState<HandSettings>(defaultHandSettings);
+  const [handSel, setHandSel] = useState<HandBoneId | null>(null);
+  const [propId, setPropId] = useState<PropId>("pocion");
+  const [propSettings, setPropSettings] = useState<Record<PropId, PropSettings>>(
+    () => Object.fromEntries(PROPS.map((p) => [p.id, defaultPropSettings(p.id)])) as Record<PropId, PropSettings>,
+  );
+  const propSet = propSettings[propId];
+  // Animación de los efectos (llama, rayo, burbuja): se simula con el botón derecho y se queda en el último fotograma.
+  const [propAnim, setPropAnim] = useState<PropAnim>(restAnim);
+  const animated = ANIMATED.includes(propId);
+  // Líquido derramado: gotas que caen y charcos en el suelo (en el mundo).
+  const [spill, setSpill] = useState<Spill>(emptySpill);
+  const updateProp = (patch: Partial<PropSettings>) => setPropSettings((all) => ({ ...all, [propId]: { ...all[propId], ...patch } }));
+  // Colocación (posición y orientación) que tenía cada tipo de modelo, para recuperarla al volver a él.
+  const placements = useRef<Partial<Record<Kind, Pose>>>({});
+  const subject = useMemo<Subject>(() => (
+    kind === "mano" ? { kind: "mano", hand: handPose, settings: handSettings }
+      : kind === "objeto" ? { kind: "objeto", id: propId, settings: propSet, anim: animated ? propAnim : undefined, spill }
+        : { kind: "humano" }
+  ), [kind, handPose, handSettings, propId, propSet, animated, propAnim, spill]);
 
   const palette = PALETTES.find((p) => p.id === paletteId)!;
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -110,8 +162,8 @@ export default function Editor({ username }: { username: string }) {
 
   // ---------- Render del sprite ----------
   const renderOpts = useMemo(
-    () => ({ resolution, preset, body, pose, style, palette, light, materials, camera, outfit, cloth }),
-    [resolution, preset, body, pose, style, palette, light, materials, camera, outfit, cloth],
+    () => ({ resolution, preset, body, pose, style, palette, light, materials, camera, outfit, cloth, clothLive: physics, clothPose, emission, subject }),
+    [resolution, preset, body, pose, style, palette, light, materials, camera, outfit, cloth, physics, clothPose, emission, subject],
   );
   // La hoja ocupa todo el lienzo: se renderiza la zona visible (no solo el marco de exportación).
   const sprite = useMemo(() => {
@@ -123,6 +175,9 @@ export default function Editor({ username }: { username: string }) {
     });
   }, [renderOpts, view, size]);
   const skeleton = useMemo(() => solve(pose, preset, body, resolution, camera), [pose, preset, body, resolution, camera]);
+  const handSk = useMemo(() => solveHand(pose, handPose, handSettings, resolution, camera), [pose, handPose, handSettings, resolution, camera]);
+  /** Resuelve la mano con otra pose de dedos (para la hitbox y el IK). */
+  const solveHandWith = (hp: HandPose) => solveHand(pose, hp, handSettings, resolution, camera);
 
   const fitView = useCallback((res: number) => {
     const { w, h } = sizeRef.current;
@@ -211,7 +266,49 @@ export default function Editor({ username }: { username: string }) {
     ctx.textBaseline = "bottom";
     ctx.fillText(`${resolution} × ${resolution}`, panX, panY - 4);
 
-    if (showJoints) {
+    const square = (x: number, y: number) => {
+      const r = toScreen(x, y);
+      ctx.fillStyle = "#4fd1ff";
+      ctx.fillRect(r.x - 5, r.y - 5, 10, 10);
+      ctx.strokeStyle = "#0b0b10";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(r.x - 5.5, r.y - 5.5, 11, 11);
+    };
+    const handle = (x: number, y: number, joy: boolean, sel: boolean) => {
+      const p = toScreen(x, y);
+      ctx.beginPath();
+      if (joy) {
+        const r = sel ? 7 : 5.5;
+        ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r, p.y); ctx.lineTo(p.x, p.y + r); ctx.lineTo(p.x - r, p.y); ctx.closePath();
+      } else ctx.arc(p.x, p.y, sel ? 5 : 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = sel ? "#ffcc00" : "rgba(20,20,28,0.85)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#ffcc00";
+      ctx.stroke();
+    };
+    if (showJoints && kind === "mano") {
+      // Mano: huesos, articulaciones de los dedos (círculos), muñeca (rombo) y cuadrado para moverla.
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "rgba(255,196,0,0.5)";
+      ctx.beginPath();
+      for (const b of Object.values(handSk.bones)) {
+        const a = toScreen(b.start.x, b.start.y), e = toScreen(b.end.x, b.end.y);
+        ctx.moveTo(a.x, a.y); ctx.lineTo(e.x, e.y);
+      }
+      ctx.stroke();
+      const backZ = handSk.bones.palm.start.z + handSk.scale * 0.05;
+      for (const h of HAND_HANDLES) {
+        const b = handSk.bones[h.id];
+        ctx.globalAlpha = b.end.z > backZ ? 0.45 : 1;
+        handle(b.end.x, b.end.y, !!h.joy, handSel === h.id);
+      }
+      ctx.globalAlpha = 1;
+      square(handSk.root.x, handSk.root.y);
+    } else if (showJoints && kind === "objeto") {
+      const r = projectPoint(camera, { x: pose.x, y: pose.y, z: pose.z ?? 0 }, resolution);
+      square(r.x, r.y);
+    } else if (showJoints) {
       // Huesos
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = "rgba(255,196,0,0.55)";
@@ -257,30 +354,51 @@ export default function Editor({ username }: { username: string }) {
       ctx.lineWidth = 1;
       ctx.strokeRect(r.x - 5.5, r.y - 5.5, 11, 11);
     }
-  }, [sprite, size, view, resolution, showGrid, showJoints, skeleton, selected, toScreen]);
+  }, [sprite, size, view, resolution, showGrid, showJoints, skeleton, selected, toScreen, kind, handSk, handSel, camera, pose]);
 
   useEffect(() => { draw(); }, [draw]);
 
   // ---------- Historial ----------
   const commit = useCallback(() => {
-    setPast((p) => [...p.slice(-99), pose]);
+    setPast((p) => [...p.slice(-99), { pose, hand: handPose }]);
     setFuture([]);
-  }, [pose]);
+  }, [pose, handPose]);
+  const restore = (s: Snap) => { setPose(s.pose); setHandPose(s.hand); };
   const undo = useCallback(() => {
     if (!past.length) return;
     if (animRef.current !== null) { cancelAnimationFrame(animRef.current); animRef.current = null; }
-    setFuture((f) => [pose, ...f]);
-    setPose(past[past.length - 1]);
+    setFuture((f) => [{ pose, hand: handPose }, ...f]);
+    restore(past[past.length - 1]);
     setPast(past.slice(0, -1));
-  }, [past, pose]);
+  }, [past, pose, handPose]);
   const redo = useCallback(() => {
     if (!future.length) return;
     if (animRef.current !== null) { cancelAnimationFrame(animRef.current); animRef.current = null; }
-    setPast((p) => [...p, pose]);
-    setPose(future[0]);
+    setPast((p) => [...p, { pose, hand: handPose }]);
+    restore(future[0]);
     setFuture(future.slice(1));
-  }, [future, pose]);
+  }, [future, pose, handPose]);
   const updatePose = (fn: (p: Pose) => Pose) => { commit(); setPose(fn); };
+  /** Límites articulares + hitbox: la nueva pose no puede hacer que una parte atraviese a otra. */
+  const constrain = (prev: Pose, next: Pose) => constrainStep(prev, clampPose(next), { preset, body, resolution, outfit });
+  const setPoseChecked = (next: Pose) => setPose(constrain(pose, next));
+  /** Igual para la mano: límites de cada falange y hitbox entre dedos. */
+  const setHandChecked = (next: HandPose) => setHandPose(constrainHandStep(handPose, clampHand(next), solveHandWith));
+
+  /** Cambia el tipo de modelo, guardando la colocación del anterior. */
+  const changeKind = (k: Kind) => {
+    if (k === kind) return;
+    stopAnim();
+    killFx();
+    placements.current[kind] = pose;
+    const saved = placements.current[k];
+    const base = k === "humano" ? defaultPose(preset, body, resolution)
+      : { ...pose, ...(k === "mano" ? defaultHandPlacement(resolution) : defaultPropPlacement(resolution)) };
+    setPose(saved ?? base);
+    setPast([]); setFuture([]);
+    setSelected(null); setHandSel(null);
+    setKind(k);
+  };
 
   // ---------- Interacción ----------
   const local = (e: React.PointerEvent | React.WheelEvent | React.MouseEvent) => {
@@ -289,8 +407,28 @@ export default function Editor({ username }: { username: string }) {
   };
   const toSprite = (sx: number, sy: number) => ({ x: (sx - view.panX) / view.zoom, y: (sy - view.panY) / view.zoom });
 
-  const hitJoint = (sx: number, sy: number): BoneId | "root" | null => {
+  /** Articulación de la mano bajo el cursor (o "root": el cuadrado para moverla). */
+  const hitHand = (sx: number, sy: number): HandBoneId | "root" | null => {
     if (!showJoints) return null;
+    const r = toScreen(handSk.root.x, handSk.root.y);
+    if (Math.abs(sx - r.x) <= 6 && Math.abs(sy - r.y) <= 6) return "root";
+    let best: HandBoneId | null = null, bestD = 7 * 7;
+    for (const h of HAND_HANDLES) {
+      const p = toScreen(handSk.bones[h.id].end.x, handSk.bones[h.id].end.y);
+      const d = (p.x - sx) ** 2 + (p.y - sy) ** 2;
+      if (d < bestD) { bestD = d; best = h.id; }
+    }
+    return best;
+  };
+  const hitPropRoot = (sx: number, sy: number) => {
+    if (!showJoints) return false;
+    const o = projectPoint(camera, { x: pose.x, y: pose.y, z: pose.z ?? 0 }, resolution);
+    const r = toScreen(o.x, o.y);
+    return Math.abs(sx - r.x) <= 6 && Math.abs(sy - r.y) <= 6;
+  };
+
+  const hitJoint = (sx: number, sy: number): BoneId | "root" | null => {
+    if (!showJoints || kind !== "humano") return null;
     const r = toScreen(skeleton.root.x, skeleton.root.y);
     if (Math.abs(sx - r.x) <= 6 && Math.abs(sy - r.y) <= 6) return "root";
     let best: BoneId | null = null, bestD = 9 * 9;
@@ -307,47 +445,191 @@ export default function Editor({ username }: { username: string }) {
     return null;
   };
 
-  // ---------- Física de la tela (mientras se mantiene el botón derecho) ----------
-  const simInputs = useRef({ pose, preset, body, resolution, outfit, cloth });
-  simInputs.current = { pose, preset, body, resolution, outfit, cloth };
-  const physRef = useRef<{ raf: number; last: number; sim: Partial<Record<ItemId, { P: Float64Array; prev: Float64Array }>> } | null>(null);
-  const [physics, setPhysics] = useState(false);
+  // ---------- Física de la tela (mientras se mantiene el botón derecho, y después hasta que se asienta) ----------
+  const simInputs = useRef({ pose, preset, body, resolution, outfit, cloth, clothPose, propSet, propId });
+  simInputs.current = { pose, preset, body, resolution, outfit, cloth, clothPose, propSet, propId };
+  type PhysState = { raf: number; last: number; settleFrom: number | null; calm: number; sim: Partial<Record<ItemId, { P: Float64Array; prev: Float64Array }>> };
+  const physRef = useRef<PhysState | null>(null);
 
   const startPhysics = () => {
-    if (physRef.current) return;
+    if (physRef.current) { physRef.current.settleFrom = null; physRef.current.calm = 0; return; }
+    if (kind !== "humano") return; // la ropa (y su tela) solo la lleva el humanoide
     const items = simInputs.current.outfit.items.filter(isCloth);
     if (!items.length) return;
-    const st = { raf: 0, last: performance.now(), sim: {} as Partial<Record<ItemId, { P: Float64Array; prev: Float64Array }>> };
+    const st: PhysState = { raf: 0, last: performance.now(), settleFrom: null, calm: 0, sim: {} };
     physRef.current = st;
     setPhysics(true);
     const frame = (t: number) => {
-      const { pose: p, preset: pr, body: b, resolution: res, outfit: o, cloth: saved } = simInputs.current;
+      const { pose: p, preset: pr, body: b, resolution: res, outfit: o, cloth: saved, clothPose: savedPose } = simInputs.current;
       const sk = solve(p, pr, b, res);
       const next: Partial<Record<ItemId, Float32Array>> = {};
       const dt = Math.min(1 / 30, Math.max(1 / 240, (t - st.last) / 1000));
       st.last = t;
+      let moving = 0;
       for (const item of o.items.filter(isCloth)) {
         const rig = rigFor(item, sk);
         if (!rig) continue;
         let s = st.sim[item];
         if (!s || s.P.length !== rig.rest.length) {
-          const P = clothPositions(rig, p, saved[item]);
+          // Se parte de lo que se ve ahora mismo (misma regla que al dibujar), para que no haya saltos.
+          const P = clothPositions(rig, p, saved[item], false, savedPose);
           s = st.sim[item] = { P, prev: Float64Array.from(P) };
         }
         // Varios subpasos por fotograma para que la tela sea estable.
         for (let k = 0; k < 4; k++) simStep(rig, s.P, s.prev, dt / 4);
+        moving = Math.max(moving, motion(s.P, s.prev) / (rig.U * dt));
         next[item] = toLocal(p, rig.U, s.P);
       }
       setCloth((c) => ({ ...c, ...next }));
+      setClothPose(p);
+      // Al soltar, la tela sigue cayendo hasta quedarse quieta (o 3 s como mucho).
+      if (st.settleFrom !== null) {
+        st.calm = moving < 0.05 ? st.calm + 1 : 0;
+        if (st.calm > 8 || t - st.settleFrom > 3000) { physRef.current = null; setPhysics(false); return; }
+      }
       st.raf = requestAnimationFrame(frame);
     };
     st.raf = requestAnimationFrame(frame);
   };
+  // ---------- Animación de efectos (mientras se mantiene el botón derecho) ----------
+  // La velocidad y la aceleración del objeto (al arrastrarlo) alimentan muelles: la llama se inclina y se estira,
+  // la pompa se deforma. Al soltar, los efectos se congelan en el fotograma actual, como la tela; el líquido, en
+  // cambio, sigue moviéndose (y las gotas cayendo) hasta calmarse.
+  type FxState = {
+    raf: number; last: number; pos: { x: number; y: number; z: number } | null; vel: { x: number; y: number; z: number };
+    settleFrom: number | null; energy: number; drops: number;
+  };
+  const fxRef = useRef<FxState | null>(null);
+  const startFx = () => {
+    if (fxRef.current) { fxRef.current.settleFrom = null; return; }
+    if (kind !== "objeto" || !animated) return;
+    const st: FxState = { raf: 0, last: performance.now(), pos: null, vel: { x: 0, y: 0, z: 0 }, settleFrom: null, energy: 1, drops: 0 };
+    fxRef.current = st;
+    const frame = (t: number) => {
+      const dt = Math.min(1 / 30, Math.max(1 / 240, (t - st.last) / 1000));
+      st.last = t;
+      const { pose: p, resolution: res, propSet: ps, propId: pid } = simInputs.current;
+      const S = propScale(res, ps);
+      const liquid = !!PROP_BY_ID[pid].liquid;
+      // Recipientes: cuenta el movimiento del centro del líquido, así que girarlo o inclinarlo también lo agita.
+      const c = liquid ? applyM(orientMatrix(p), { x: 0, y: -0.3, z: 0 }) : { x: 0, y: 0, z: 0 };
+      const cur = { x: p.x + c.x * S, y: p.y + c.y * S, z: (p.z ?? 0) + c.z * S };
+      const raw = st.pos ? { x: (cur.x - st.pos.x) / dt / S, y: (cur.y - st.pos.y) / dt / S, z: (cur.z - st.pos.z) / dt / S } : { x: 0, y: 0, z: 0 };
+      const vel = { x: st.vel.x * 0.6 + raw.x * 0.4, y: st.vel.y * 0.6 + raw.y * 0.4, z: st.vel.z * 0.6 + raw.z * 0.4 };
+      const accel = { x: (vel.x - st.vel.x) / dt, y: (vel.y - st.vel.y) / dt, z: (vel.z - st.vel.z) / dt };
+      st.pos = cur;
+      st.vel = vel;
+      setPropAnim((a) => { const n = stepAnim(a, dt, vel, accel); st.energy = liquidEnergy(n) + Math.hypot(vel.x, vel.y, vel.z) * 0.05; return n; });
+      // Gotas: caen con gravedad; al llegar al suelo salpican un poco y se suman a un charco, que se va extendiendo.
+      // Gravedad algo más suave que la real (49 alturas de objeto/s²) para que el chorro se llegue a ver.
+      const fy = floorY(p, res), g = DROP_G * S;
+      setSpill((sp) => {
+        if (!sp.drops.length && !sp.puddles.some((pd) => (pd.age ?? 10) < 3)) { st.drops = 0; return sp; }
+        let next: Spill = { drops: [], puddles: sp.puddles.map((pd) => ((pd.age ?? 10) < 3 ? { ...pd, age: (pd.age ?? 0) + dt } : pd)) };
+        for (const d of sp.drops) {
+          const v = { x: d.v.x * 0.995, y: d.v.y + g * dt, z: d.v.z * 0.995 };
+          const q = { x: d.p.x + v.x * dt, y: d.p.y + v.y * dt, z: d.p.z + v.z * dt };
+          if (q.y < fy) { next.drops.push({ p: q, v, vol: d.vol }); continue; }
+          // Salpicadura: si cae con fuerza, un par de gotitas rebotan hacia arriba y hacia fuera.
+          let vol = d.vol;
+          if (v.y > 3 * S && d.vol > 0.05 && next.drops.length < 300) {
+            for (let k = 0; k < 2; k++) {
+              const a = Math.random() * Math.PI * 2, sp2 = (0.3 + Math.random() * 0.4) * S;
+              next.drops.push({ p: { x: q.x, y: fy - 0.5, z: q.z }, v: { x: Math.cos(a) * sp2 + v.x * 0.3, y: -v.y * (0.3 + Math.random() * 0.15), z: Math.sin(a) * sp2 + v.z * 0.3 }, vol: d.vol * 0.12 });
+              vol -= d.vol * 0.12;
+            }
+          }
+          next = addPuddle(next, q.x, fy, q.z, vol, S, true);
+        }
+        st.drops = next.drops.length;
+        return next;
+      });
+      // Al soltar: el líquido se sigue moviendo hasta calmarse (5 s como mucho); los demás efectos se congelan.
+      if (st.settleFrom !== null && (!liquid || (st.energy < 0.006 && st.drops === 0) || t - st.settleFrom > 5000)) { fxRef.current = null; return; }
+      st.raf = requestAnimationFrame(frame);
+    };
+    st.raf = requestAnimationFrame(frame);
+  };
+  const stopFx = () => {
+    if (!fxRef.current || fxRef.current.settleFrom !== null) return;
+    fxRef.current.settleFrom = performance.now();
+  };
+  /** Para la animación del todo (al cambiar de objeto o de modelo). */
+  const killFx = () => {
+    if (!fxRef.current) return;
+    cancelAnimationFrame(fxRef.current.raf);
+    fxRef.current = null;
+  };
+  useEffect(() => () => { if (fxRef.current) cancelAnimationFrame(fxRef.current.raf); }, []);
+
+  // ---------- Derrame del líquido ----------
+  /** Suelo donde caen las gotas: la altura de apoyo de los objetos (o la base del recipiente, si está más abajo). */
+  const floorY = (p: Pose, res: number) => Math.max(res * 0.9, p.y);
+  /** Gravedad de las gotas, en alturas de objeto por segundo². */
+  const DROP_G = 22;
+  /** Suma volumen a un charco: se une al más cercano si se toca con él; si no, crea otro. */
+  const addPuddle = (sp: Spill, x: number, y: number, z: number, vol: number, S: number, fresh = false): Spill => {
+    const R = (v: number) => Math.sqrt(v / (Math.PI * PUDDLE_THICK * S));
+    const near = sp.puddles.findIndex((pd) => Math.hypot(pd.x - x, pd.z - z) < R(pd.vol) + R(vol) * 0.6);
+    // Un charco nuevo de gotas empieza recogido y se extiende; el que se forma de golpe ya está extendido.
+    if (near < 0) return { ...sp, puddles: [...sp.puddles, { x, y, z, vol, seed: Math.random() * 6.28, age: fresh ? 0 : 10 }].slice(-12) };
+    const pd = sp.puddles[near], tot = pd.vol + vol;
+    // Lo que se añade todavía tiene que extenderse: el charco "rejuvenece" en proporción.
+    const age = fresh ? Math.min(pd.age ?? 10, 3) * (pd.vol / tot) : pd.age;
+    const merged = { ...pd, x: (pd.x * pd.vol + x * vol) / tot, z: (pd.z * pd.vol + z * vol) / tot, vol: tot, age };
+    return { ...sp, puddles: sp.puddles.map((q, i) => (i === near ? merged : q)) };
+  };
+  // Si el recipiente está abierto y su inclinación (o el oleaje) deja el líquido por encima del borde más bajo,
+  // el exceso se derrama por ese punto: con la animación en marcha salen gotas; si no, va directo al charco.
+  useEffect(() => {
+    if (kind !== "objeto" || !PROP_BY_ID[propId].liquid) return;
+    if (PROP_BY_ID[propId].corked && propSet.cork) return;
+    const prof = vesselProfile(propId);
+    const U = liquidUp(pose, propAnim);
+    const full = fullVolume(prof);
+    const capFrac = capacity(prof, U, true) / full;
+    // Además del nivel medio, las crestas de las olas que pasan por encima del borde rebosan.
+    let lost = Math.max(0, propSet.fill - capFrac);
+    if (fxRef.current && lost < 0.003) {
+      const cr = rimCrest(prof, U, propSet.fill, liquidWaves(pose, propAnim));
+      if (cr.excess > 0) lost = Math.min(propSet.fill, (cr.excess * cr.R * cr.R * 1.2) / full);
+    }
+    if (lost < 0.003) return;
+    updateProp({ fill: Math.max(0, propSet.fill - lost) });
+    const S = propScale(resolution, propSet);
+    const rim = applyM(orientMatrix(pose), lowestRim(prof, U).point);
+    const at = { x: pose.x + rim.x * S, y: pose.y + rim.y * S, z: (pose.z ?? 0) + rim.z * S };
+    const volPx = lost * full * S * S * S;
+    if (fxRef.current) {
+      const n = Math.max(1, Math.min(30, Math.round(lost / 0.012)));
+      const h = Math.hypot(rim.x, rim.z) || 1;
+      const out = { x: rim.x / h, z: rim.z / h };
+      const vel0 = fxRef.current.vel;
+      // Repartidas a lo largo del borde (no todas del mismo punto) y algo escalonadas, para que formen una lámina
+      // o un chorro en lugar de un grumo.
+      const drops = Array.from({ length: n }, () => ({
+        p: {
+          x: at.x + (Math.random() - 0.5) * 0.14 * S * -out.z + (Math.random() - 0.5) * 0.03 * S, y: at.y + Math.random() * 0.03 * S,
+          z: at.z + (Math.random() - 0.5) * 0.14 * S * out.x,
+        },
+        // Salen hacia fuera del borde y con la velocidad que llevaba el recipiente (si se lanza, el líquido vuela).
+        v: {
+          x: out.x * S * (0.25 + Math.random() * 0.35) + vel0.x * S, y: -S * Math.random() * 0.15 + vel0.y * S,
+          z: out.z * S * (0.25 + Math.random() * 0.35) + vel0.z * S,
+        },
+        vol: volPx / n,
+      }));
+      setSpill((sp) => ({ ...sp, drops: [...sp.drops, ...drops].slice(-240) }));
+    } else {
+      setSpill((sp) => addPuddle(sp, at.x, floorY(pose, resolution), at.z, volPx, S));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, propId, pose.yaw, pose.pitch, pose.rotation, propAnim, propSet.fill, propSet.cork]);
+
+  /** Deja de mover la tela con el ratón; la simulación continúa hasta que la tela se asienta. */
   const stopPhysics = () => {
-    if (!physRef.current) return;
-    cancelAnimationFrame(physRef.current.raf);
-    physRef.current = null;
-    setPhysics(false);
+    if (!physRef.current || physRef.current.settleFrom !== null) return;
+    physRef.current.settleFrom = performance.now();
   };
   useEffect(() => () => { if (physRef.current) cancelAnimationFrame(physRef.current.raf); }, []);
 
@@ -440,6 +722,23 @@ export default function Editor({ username }: { username: string }) {
     animRef.current = requestAnimationFrame(step);
   };
 
+  /** Pose predefinida de la mano, con la misma transición suave. */
+  const applyHandPose = (id: HandPoseId) => {
+    stopAnim();
+    commit();
+    const target = handPreset(id), from = handPose;
+    const t0 = performance.now(), dur = 280;
+    const lerp = (a: Record<HandBoneId, number>, b: Record<HandBoneId, number>, e: number) =>
+      Object.fromEntries((Object.keys(b) as HandBoneId[]).map((k) => [k, normAngle(a[k] + normAngle(b[k] - a[k]) * e)])) as Record<HandBoneId, number>;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / dur);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      setHandPose({ angles: lerp(from.angles, target.angles, e), swing: lerp(from.swing, target.swing, e), twist: lerp(from.twist, target.twist, e) });
+      animRef.current = k < 1 ? requestAnimationFrame(step) : null;
+    };
+    animRef.current = requestAnimationFrame(step);
+  };
+
   const startDrag = (d: Drag) => { dragRef.current = d; setDragging(d.kind); };
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -453,6 +752,7 @@ export default function Editor({ username }: { username: string }) {
     // Botón derecho: mover el maniquí con la física de la tela activa (al soltar, la tela se queda así).
     if (e.button === 2) {
       startPhysics();
+      startFx();
       if (!dragRef.current) {
         commit();
         startDrag({ kind: "move", sx: x, sy: y, ox: pose.x, oy: pose.y, oz: pose.z ?? 0 });
@@ -464,11 +764,24 @@ export default function Editor({ username }: { username: string }) {
       startDrag({ kind: "pan", sx: x, sy: y, ox: view.panX, oy: view.panY });
       return;
     }
-    if (tool === "pose") {
+    const moveDrag = (): Drag => ({ kind: "move", sx: x, sy: y, ox: pose.x, oy: pose.y, oz: pose.z ?? 0 });
+    if (tool === "pose" && kind === "mano") {
+      const hit = hitHand(x, y);
+      if (hit === "root") { commit(); startDrag(moveDrag()); }
+      else if (hit) {
+        commit();
+        setHandSel(hit);
+        startDrag(hit === "palm"
+          ? { kind: "hjoy", sx: x, sy: y, angle: handPose.angles.palm, swing: handPose.swing.palm, twist: handPose.twist.palm }
+          : { kind: "hbone", id: hit });
+      } else startDrag(orbit("camera"));
+    } else if (tool === "pose" && kind === "objeto") {
+      if (hitPropRoot(x, y)) { commit(); startDrag(moveDrag()); } else startDrag(orbit("camera"));
+    } else if (tool === "pose") {
       const hit = hitJoint(x, y);
       if (hit === "root") {
         commit();
-        startDrag({ kind: "move", sx: x, sy: y, ox: pose.x, oy: pose.y, oz: pose.z ?? 0 });
+        startDrag(moveDrag());
       } else if (hit) {
         commit();
         setSelected(hit);
@@ -478,7 +791,7 @@ export default function Editor({ username }: { username: string }) {
         }
         const joy = BONE_BY_ID[hit].joystick;
         startDrag(joy
-          ? { kind: "joy", id: joy, sx: x, sy: y, angle: pose.angles[joy], swing: pose.swing[joy] }
+          ? { kind: "joy", id: joy, sx: x, sy: y, angle: pose.angles[joy], swing: pose.swing[joy], twist: pose.twist[joy] }
           : { kind: "bone", id: hit });
       } else {
         startDrag(orbit("camera"));
@@ -497,7 +810,7 @@ export default function Editor({ username }: { username: string }) {
     if (tool === "pan" || spaceRef.current) return "grab";
     if (tool === "move") return "move";
     if (tool === "pose") {
-      const hit = hitJoint(x, y);
+      const hit = kind === "mano" ? hitHand(x, y) : kind === "objeto" ? (hitPropRoot(x, y) ? "root" : null) : hitJoint(x, y);
       if (hit === "root") return "move";
       if (hit) return "pointer";
     }
@@ -509,7 +822,7 @@ export default function Editor({ username }: { username: string }) {
     const { x, y } = local(e);
     canvasRef.current!.style.cursor = cursorFor(x, y);
     // Botón derecho pulsado mientras se arrastra con el izquierdo: física activa solo mientras se mantenga.
-    if (e.buttons & 2) startPhysics(); else stopPhysics();
+    if (e.buttons & 2) { startPhysics(); startFx(); } else { stopPhysics(); stopFx(); }
     if (!d) return;
     if (d.kind === "pan") {
       setView((v) => ({ ...v, panX: Math.round(d.ox + x - d.sx), panY: Math.round(d.oy + y - d.sy) }));
@@ -550,22 +863,48 @@ export default function Editor({ username }: { username: string }) {
       const k = 0.01;
       const dx = (x - d.sx) * k, dy = (y - d.sy) * k;
       const side = facingSide(pose, camera);
-      setPose((ps) => e.shiftKey
-        ? { ...ps, angles: { ...ps.angles, pelvis: normAngle(d.angle + dx * side) } }
+      setPoseChecked(e.shiftKey
+        ? { ...pose, angles: { ...pose.angles, pelvis: normAngle(d.angle + dx * side) } }
         : {
-          ...ps,
-          twist: { ...ps.twist, pelvis: normAngle(d.twist + dx) },
-          swing: { ...ps.swing, pelvis: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, d.swing + dy)) },
+          ...pose,
+          twist: { ...pose.twist, pelvis: normAngle(d.twist + dx) },
+          swing: { ...pose.swing, pelvis: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, d.swing + dy)) },
         });
     } else if (d.kind === "joy") {
-      // Joystick (cadera/hombro): vertical = adelante/atrás, horizontal = abrir/cerrar. Igual en cualquier vista.
+      // Joystick (cadera, hombro, diafragma, muñeca): vertical = adelante/atrás, horizontal = lateral.
+      // Shift: horizontal = torsión. Igual en cualquier vista.
       const k = 0.012;
       const side = facingSide(pose, camera);
-      setPose((ps) => ({
-        ...ps,
-        angles: { ...ps.angles, [d.id]: normAngle(d.angle - (x - d.sx) * k * side) },
-        swing: { ...ps.swing, [d.id]: Math.max(-Math.PI, Math.min(Math.PI, d.swing - (y - d.sy) * k)) },
-      }));
+      setPoseChecked(e.shiftKey
+        ? { ...pose, twist: { ...pose.twist, [d.id]: normAngle(d.twist + (x - d.sx) * k * side) } }
+        : {
+          ...pose,
+          angles: { ...pose.angles, [d.id]: normAngle(d.angle - (x - d.sx) * k * side) },
+          swing: { ...pose.swing, [d.id]: Math.max(-Math.PI, Math.min(Math.PI, d.swing - (y - d.sy) * k)) },
+        });
+    } else if (d.kind === "hjoy") {
+      // Muñeca: como los rombos del humanoide (vertical = flexión, horizontal = de lado, Shift = girar).
+      const k = 0.012;
+      const side = (facingSide(pose, camera) as number) * (handSettings.left ? -1 : 1);
+      setHandChecked(e.shiftKey
+        ? { ...handPose, twist: { ...handPose.twist, palm: d.twist + (x - d.sx) * k * side } }
+        : {
+          ...handPose,
+          angles: { ...handPose.angles, palm: d.angle - (x - d.sx) * k * side },
+          swing: { ...handPose.swing, palm: d.swing - (y - d.sy) * k },
+        });
+    } else if (d.kind === "hbone") {
+      // Dedo: la articulación sigue al cursor. En la punta, con IK se dobla el dedo entero.
+      const m = toSprite(x, y);
+      let next = handPose;
+      const chain = ik && d.id.endsWith("3") ? fingerChain(d.id).reverse() : [d.id];
+      for (let it = 0; it < (chain.length > 1 ? 6 : 1); it++) {
+        for (const id of chain) for (const axis of dragAxes(id, e.shiftKey)) {
+          const sk = solveHandWith(next);
+          next = clampHand(rotateHandToward(next, sk, id, sk.bones[d.id].end, m.x, m.y, axis, handSettings.left));
+        }
+      }
+      setHandChecked(next);
     } else if (d.kind === "bone") {
       const m = toSprite(x, y);
       const upperId = IK_CHAINS[d.id];
@@ -575,20 +914,23 @@ export default function Editor({ username }: { username: string }) {
         for (let it = 0; it < 8; it++) {
           for (const id of [d.id, upperId]) {
             const sk = solve(next, preset, body, resolution, camera);
-            next = rotateToward(next, sk, id, sk.bones[d.id].end, m.x, m.y, e.shiftKey);
+            next = clampPose(rotateToward(next, sk, id, sk.bones[d.id].end, m.x, m.y, e.shiftKey));
           }
         }
       } else {
         // La articulación gira el hueso que nace en ella para que apunte al cursor.
+        // (Si controla un hueso anterior, como la base del cuello al abdomen, el que sigue al cursor es la propia articulación.)
         const ctrl = BONE_BY_ID[d.id].controls ?? d.id;
-        next = rotateToward(pose, skeleton, ctrl, skeleton.bones[ctrl].end, m.x, m.y, e.shiftKey);
+        const eff = BONE_BY_ID[ctrl].parent === d.id ? skeleton.bones[ctrl].end : skeleton.bones[d.id].end;
+        next = rotateToward(pose, skeleton, ctrl, eff, m.x, m.y, e.shiftKey);
       }
-      setPose(next);
+      setPoseChecked(next);
     }
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
     stopPhysics();
+    stopFx();
     const d = dragRef.current;
     dragRef.current = null;
     setDragging(null);
@@ -662,6 +1004,7 @@ export default function Editor({ username }: { username: string }) {
     const k = res / resolution;
     setPose((p) => ({ ...p, x: p.x * k, y: p.y * k, z: (p.z ?? 0) * k }));
     setPast([]); setFuture([]);
+    setSpill(emptySpill());
     setResolution(res);
     fitView(res);
   };
@@ -679,9 +1022,19 @@ export default function Editor({ username }: { username: string }) {
     setBodies((all) => ({ ...all, [preset]: typeof patch === "function" ? patch(all[preset]) : { ...all[preset], ...patch } }));
   };
 
-  const resetPose = () => updatePose(() => defaultPose(preset, body, resolution));
+  const resetPose = () => {
+    if (kind === "mano") { commit(); setHandPose(defaultHandPose()); setPose((p) => ({ ...p, ...defaultHandPlacement(resolution) })); }
+    else if (kind === "objeto") updatePose((p) => ({ ...p, ...defaultPropPlacement(resolution) }));
+    else updatePose(() => defaultPose(preset, body, resolution));
+  };
 
-  const mirrorPose = () => updatePose((p) => mirror(p, resolution));
+  const mirrorPose = () => {
+    // Mano: pasa de derecha a izquierda (y al revés). Objeto: se refleja su orientación.
+    if (kind === "mano") setHandSettings((s) => ({ ...s, left: !s.left }));
+    else if (kind === "objeto") updatePose((p) => ({ ...p, x: resolution - p.x, yaw: -p.yaw, rotation: -p.rotation }));
+    else updatePose((p) => mirror(p, resolution));
+  };
+  const subjectName = kind === "mano" ? `mano${handSettings.left ? "_izq" : ""}` : kind === "objeto" ? propId : preset;
 
   const exportPng = () => {
     const frame = renderFrame(renderOpts);
@@ -707,7 +1060,7 @@ export default function Editor({ username }: { username: string }) {
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `spriteposer_${preset}_${resolution}px${exportScale > 1 ? `@${exportScale}x` : ""}.png`;
+      a.download = `spriteposer_${subjectName}_${resolution}px${exportScale > 1 ? `@${exportScale}x` : ""}.png`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }, "image/png");
@@ -738,12 +1091,15 @@ export default function Editor({ username }: { username: string }) {
 
       <div className="workspace">
         <LeftPanel
+          kind={kind} onHandPose={applyHandPose}
+          propGlows={kind === "objeto" && (propSet.glow || !!PROP_BY_ID[propId].billboard)}
           onPose={applyPosePreset}
           light={worldToView(camera, light)} onLight={(v) => setLight(viewToWorld(camera, v))}
           materials={materials} onMaterials={setMaterials}
+          emission={emission} onEmission={setEmission}
           palette={palette} style={style} onStyleShaded={() => setStyle("sombreado")}
           outfit={outfit} onOutfit={setOutfit}
-          clothFixed={Object.keys(cloth).length > 0} onResetCloth={() => setCloth({})} physics={physics}
+          clothFixed={Object.keys(cloth).length > 0} onResetCloth={() => { setCloth({}); setClothPose(undefined); }} physics={physics}
         />
         <div className="stage" ref={wrapRef}>
           <canvas
@@ -759,10 +1115,10 @@ export default function Editor({ username }: { username: string }) {
           {showHelp ? (
             <div className="help">
               <button className="help-close" onClick={() => setShowHelp(false)} aria-label="Cerrar ayuda">×</button>
-              <div><b>Arrastrar articulación</b> moverla</div>
+              <div><b>Arrastrar articulación</b> moverla · <b>rombos</b>: giro en dos ejes (Shift: torsión)</div>
               <div><b>Arrastrar fuera</b> girar la cámara · herramienta <b>Rotar</b>: girar el maniquí</div>
               <div><b>Shift</b> + arrastrar o <b>Q / E</b>: rotar en el plano · <b>Ctrl</b>: pasos de 15°</div>
-              <div><b>Botón derecho</b> + arrastrar: mover con física de la tela (al soltar, se queda así)</div>
+              <div><b>Botón derecho</b> + arrastrar: mover con física (tela, llama, rayo, burbuja); al soltar, se queda así</div>
               <div><b>Botón central / Espacio / Alt</b> desplazar vista</div>
               <div><b>Rueda</b> zoom · <b>Doble clic</b> o <b>F</b> enderezar la cámara</div>
               <div><b>← → ↑ ↓</b> girar la cámara 15° (Shift: 45°)</div>
@@ -793,13 +1149,98 @@ export default function Editor({ username }: { username: string }) {
               <button className="btn" onClick={mirrorPose}>Voltear</button>
               <button className="btn" onClick={resetPose}>Reiniciar pose</button>
             </div>
-            <label className="check" title="Al arrastrar muñecas y tobillos se mueve el brazo/pierna entero">
-              <input type="checkbox" checked={ik} onChange={(e) => setIk(e.target.checked)} /> IK en muñecas y tobillos
+            <label className="check" title="Al arrastrar muñecas, tobillos o puntas de los dedos se mueve la extremidad o el dedo entero">
+              <input type="checkbox" checked={ik} onChange={(e) => setIk(e.target.checked)} /> IK en {kind === "mano" ? "las puntas de los dedos" : "muñecas y tobillos"}
             </label>
             <label className="check"><input type="checkbox" checked={showJoints} onChange={(e) => setShowJoints(e.target.checked)} /> Articulaciones (J)</label>
             <label className="check"><input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} /> Rejilla (G)</label>
           </section>
 
+          <section>
+            <h3>Modelo</h3>
+            <div className="seg">
+              {KINDS.map((k) => (
+                <button key={k.id} className={`btn ${kind === k.id ? "active" : ""}`} onClick={() => changeKind(k.id)}>{k.label}</button>
+              ))}
+            </div>
+            {kind === "mano" && (
+              <div className="settings">
+                <Slider label="Tamaño" value={handSettings.size} min={0.3} max={1.3} step={0.01} def={1}
+                  onChange={(v) => setHandSettings((s) => ({ ...s, size: v }))} />
+                <Slider label="Grosor" value={handSettings.width} min={0.6} max={1.6} step={0.01} def={1}
+                  onChange={(v) => setHandSettings((s) => ({ ...s, width: v }))} />
+                <Slider label="Dedos" value={handSettings.fingers} min={0.6} max={1.5} step={0.01} def={1}
+                  onChange={(v) => setHandSettings((s) => ({ ...s, fingers: v }))} />
+                <div className="seg">
+                  <button className={`btn ${!handSettings.left ? "active" : ""}`} onClick={() => setHandSettings((s) => ({ ...s, left: false }))}>Derecha</button>
+                  <button className={`btn ${handSettings.left ? "active" : ""}`} onClick={() => setHandSettings((s) => ({ ...s, left: true }))}>Izquierda</button>
+                </div>
+              </div>
+            )}
+            {kind === "objeto" && (
+              <div className="settings">
+                {PROP_CATEGORIES.map((c) => (
+                  <div key={c.id}>
+                    <div className="subhead">{c.label}</div>
+                    <div className="pose-grid">
+                      {PROPS.filter((p) => p.cat === c.id).map((p) => (
+                        <button key={p.id} className={`btn ${propId === p.id ? "active" : ""}`} onClick={() => { killFx(); setPropId(p.id); setPropAnim(restAnim()); setSpill(emptySpill()); }}>{p.label}</button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <div className="subhead">{PROP_BY_ID[propId].label}</div>
+                <Slider label="Tamaño" value={propSet.size} min={0.2} max={1.4} step={0.01} def={1} onChange={(v) => updateProp({ size: v })} />
+                <label className="field">
+                  <span>{PROP_BY_ID[propId].colorLabel}</span>
+                  <input type="color" value={propSet.color} onChange={(e) => updateProp({ color: e.target.value })} />
+                </label>
+                {PROP_BY_ID[propId].color2Label && (
+                  <label className="field">
+                    <span>{PROP_BY_ID[propId].color2Label}</span>
+                    <input type="color" value={propSet.color2} onChange={(e) => updateProp({ color2: e.target.value })} />
+                  </label>
+                )}
+                {PROP_BY_ID[propId].liquid && (
+                  <>
+                    <Slider label="Líquido" value={propSet.fill} min={0} max={1} step={0.01} def={0.6} onChange={(v) => updateProp({ fill: v })} />
+                    {PROP_BY_ID[propId].corked && (
+                      <label className="check" title="Sin tapón, el líquido se derrama al inclinar el recipiente">
+                        <input type="checkbox" checked={propSet.cork} onChange={(e) => updateProp({ cork: e.target.checked })} /> Con tapón
+                      </label>
+                    )}
+                    <div className="row">
+                      <button className="btn" onClick={() => updateProp({ fill: 1 })} title="Llenar hasta arriba (si está inclinado, lo que no quepa se derrama)">Rellenar</button>
+                      <button className="btn" onClick={() => updateProp({ fill: 0 })}>Vaciar</button>
+                      <button className="btn" disabled={!spill.drops.length && !spill.puddles.length} onClick={() => setSpill(emptySpill())}>Limpiar charco</button>
+                    </div>
+                    <p className="muted small">
+                      El líquido siempre queda horizontal: inclina el recipiente (Rotar) y, si está abierto, se derrama por el borde.
+                      Con el botón derecho (arrastrando o girando) se agita: hace olas, salpica por el borde si está muy lleno y las
+                      gotas forman charcos. Al soltar, sigue moviéndose hasta calmarse.
+                    </p>
+                  </>
+                )}
+                {PROP_BY_ID[propId].canGlow && (
+                  <label className="check">
+                    <input type="checkbox" checked={propSet.glow} onChange={(e) => updateProp({ glow: e.target.checked })} />
+                    {PROP_BY_ID[propId].liquid ? "Líquido luminoso" : "Brilla (material Luz)"}
+                  </label>
+                )}
+                <div className="row">
+                  {PROP_BY_ID[propId].seeded && <button className="btn" onClick={() => updateProp({ seed: propSet.seed + 1 })}>Otra forma</button>}
+                  <button className="btn" onClick={() => { killFx(); updateProp(defaultPropSettings(propId)); setPropAnim(restAnim()); }}>Restablecer</button>
+                </div>
+                {animated && (
+                  <p className="muted small">
+                    Mantén el botón derecho y arrastra para animarlo{propId === "llama" ? " (la llama se inclina y se estira con el movimiento)" : propId === "burbuja" ? " (la pompa se deforma)" : propId === "rayo" ? " (cada descarga es distinta)" : " (el líquido hace olas)"}{PROP_BY_ID[propId].liquid ? "; al soltar, el líquido se va calmando." : "; al soltar se queda en ese fotograma."}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
+          {kind === "humano" && (
           <section>
             <h3>Maniquí</h3>
             <div className="seg">
@@ -832,6 +1273,7 @@ export default function Editor({ username }: { username: string }) {
               </div>
             )}
           </section>
+          )}
 
           <section>
             <h3>Pose</h3>
@@ -857,18 +1299,40 @@ export default function Editor({ username }: { username: string }) {
               onChange={(v) => setPose((p) => ({ ...p, pitch: (v * Math.PI) / 180 }))} onStart={commit} />
             <Slider label="Rotación" value={toDeg(pose.rotation)} min={-180} max={180} step={1} unit="°" def={0}
               onChange={(v) => setPose((p) => ({ ...p, rotation: (v * Math.PI) / 180 }))} onStart={commit} />
-            <div className="subhead">{selHandle ? selHandle.handle ?? selHandle.label : "Articulación"}</div>
-            {selDef ? (
+            {kind === "mano" && (
               <>
-                <Slider label="Lateral" value={toDeg(pose.angles[selDef.id])} min={-180} max={180} step={1} unit="°"
-                  onChange={(v) => setPose((p) => ({ ...p, angles: { ...p.angles, [selDef.id]: (v * Math.PI) / 180 } }))} onStart={commit} />
-                <Slider label="Adelante/atrás" value={toDeg(pose.swing[selDef.id])} min={-180} max={180} step={1} unit="°"
-                  onChange={(v) => setPose((p) => ({ ...p, swing: { ...p.swing, [selDef.id]: (v * Math.PI) / 180 } }))} onStart={commit} />
-                <Slider label="Torsión" value={toDeg(pose.twist[selDef.id])} min={-180} max={180} step={1} unit="°" def={0}
-                  onChange={(v) => setPose((p) => ({ ...p, twist: { ...p.twist, [selDef.id]: (v * Math.PI) / 180 } }))} onStart={commit} />
+                <div className="subhead">{handSel ? HAND_BONE_BY_ID[handSel].label : "Articulación"}</div>
+                {handSel ? (
+                  (["angles", "swing", "twist"] as const).map((k) => {
+                    const lim = HAND_BONE_BY_ID[handSel].lim[k === "angles" ? "a" : k === "swing" ? "s" : "t"];
+                    if (lim[0] === lim[1]) return null;
+                    return (
+                      <Slider key={k} label={k === "angles" ? "Abrir/cerrar" : k === "swing" ? "Flexión" : "Torsión"}
+                        value={toDeg(handPose[k][handSel])} min={lim[0]} max={lim[1]} step={1} unit="°" onStart={commit}
+                        onChange={(v) => setHandChecked({ ...handPose, [k]: { ...handPose[k], [handSel]: (v * Math.PI) / 180 } })} />
+                    );
+                  })
+                ) : (
+                  <p className="muted">Pulsa una articulación de los dedos para seleccionarla. Arrastra la punta de un dedo para doblarlo entero (IK) y el rombo de la muñeca para girarla (Shift: torcer).</p>
+                )}
+              </>
+            )}
+            {kind === "objeto" && <p className="muted">Los objetos no tienen articulaciones: gíralos con la herramienta Rotar o con los controles de arriba, y muévelos con el cuadrado azul.</p>}
+            {kind === "humano" && <div className="subhead">{selHandle ? selHandle.handle ?? selHandle.label : "Articulación"}</div>}
+            {kind !== "humano" ? null : selDef ? (
+              <>
+                {(["angles", "swing", "twist"] as const).map((k) => {
+                  const lim = jointLimits(selDef.id)?.[k === "angles" ? "a" : k === "swing" ? "s" : "t"];
+                  return (
+                    <Slider key={k} label={k === "angles" ? "Lateral" : k === "swing" ? "Adelante/atrás" : "Torsión"}
+                      value={toDeg(pose[k][selDef.id])} min={lim ? Math.ceil(toDeg(lim[0])) : -180} max={lim ? Math.floor(toDeg(lim[1])) : 180}
+                      step={1} unit="°" def={k === "twist" ? 0 : undefined} onStart={commit}
+                      onChange={(v) => setPoseChecked({ ...pose, [k]: { ...pose[k], [selDef.id]: (v * Math.PI) / 180 } })} />
+                  );
+                })}
               </>
             ) : (
-              <p className="muted">Pulsa una articulación para seleccionarla. Rombos de caderas y hombros: arriba/abajo mueve la pierna o el brazo hacia delante/atrás. Anillo azul de la pelvis: gira (horizontal), inclina (vertical) o ladea (Shift) la cadera.</p>
+              <p className="muted">Pulsa una articulación para seleccionarla. Rombos (caderas, hombros, diafragma y manos): arriba/abajo gira hacia delante/atrás, izquierda/derecha de lado y con Shift tuerce. Anillo azul de la pelvis: gira (horizontal), inclina (vertical) o ladea (Shift) la cadera.</p>
             )}
           </section>
 

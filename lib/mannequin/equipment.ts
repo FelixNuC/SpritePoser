@@ -7,43 +7,76 @@ import { BONE_BY_ID, apply, type BoneId, type Skeleton, type Vec3 } from "./mode
 import type { MaterialId } from "./render";
 
 export type ItemId =
-  | "gorra"
-  | "gabardina" | "tunica" | "chaqueta" | "chaleco" | "armadura"
-  | "baggy"
+  | "gorra" | "sombrero" | "casco" | "cinta"
+  | "gabardina" | "tunica" | "chaqueta" | "chaleco" | "armadura" | "camiseta" | "sudadera" | "traje"
+  | "baggy" | "vaqueros" | "pantalon" | "pantalon_corto" | "peto" | "falda"
+  | "zapatillas" | "botas" | "zapatos"
   | "capa" | "mochila"
-  | "cartuchera" | "bolso"
-  | "katana" | "pistola" | "rifle" | "bate" | "mandoble";
+  | "cartuchera" | "bolso" | "gafas" | "bufanda" | "reloj" | "guantes" | "cinturon"
+  | "katana" | "pistola" | "rifle" | "bate" | "mandoble" | "sable"
+  | "llave" | "martillo" | "destornillador" | "linterna" | "hacha";
 
 /** Hueco que ocupa cada objeto: en un mismo hueco solo cabe uno (salvo accesorios). */
-export type Slot = "cabeza" | "torso" | "piernas" | "espalda" | "accesorio" | "arma";
+export type Slot = "cabeza" | "torso" | "piernas" | "pies" | "espalda" | "accesorio" | "arma" | "herramienta";
 
 export const SLOTS: { id: Slot; label: string }[] = [
   { id: "cabeza", label: "Cabeza" },
   { id: "torso", label: "Torso" },
   { id: "piernas", label: "Piernas" },
+  { id: "pies", label: "Calzado" },
   { id: "espalda", label: "Espalda" },
   { id: "accesorio", label: "Accesorios" },
   { id: "arma", label: "Armas" },
+  { id: "herramienta", label: "Herramientas" },
 ];
+/** Armas y herramientas van en la mano derecha: solo puede llevarse una de ellas. */
+const HAND_SLOTS: Slot[] = ["arma", "herramienta"];
 
 /** color: el que el usuario puede cambiar; color2: detalles (cinturón, empuñadura…). */
 export const ITEMS: { id: ItemId; label: string; slot: Slot; color: string; color2?: string }[] = [
   { id: "gorra", label: "Gorra", slot: "cabeza", color: "#c0392b" },
+  { id: "sombrero", label: "Sombrero", slot: "cabeza", color: "#5b4632", color2: "#1f1a16" },
+  { id: "casco", label: "Casco de obra", slot: "cabeza", color: "#f2b705", color2: "#c99200" },
+  { id: "cinta", label: "Cinta", slot: "cabeza", color: "#d63a3a" },
   { id: "gabardina", label: "Gabardina", slot: "torso", color: "#b08d57", color2: "#5e4428" },
   { id: "tunica", label: "Túnica", slot: "torso", color: "#cfc4a2", color2: "#6b4a2b" },
   { id: "chaqueta", label: "Chaqueta", slot: "torso", color: "#3d5a80" },
   { id: "chaleco", label: "Chaleco", slot: "torso", color: "#8e5b3c" },
   { id: "armadura", label: "Armadura medieval", slot: "torso", color: "#a4abba", color2: "#1b1b24" },
+  { id: "camiseta", label: "Camiseta", slot: "torso", color: "#e9e9ee" },
+  { id: "sudadera", label: "Sudadera", slot: "torso", color: "#4b5563", color2: "#e5e7eb" },
+  { id: "traje", label: "Traje", slot: "torso", color: "#262b36", color2: "#a3262a" },
   { id: "baggy", label: "Pantalón baggy", slot: "piernas", color: "#e8862a", color2: "#2e4a9e" },
+  { id: "vaqueros", label: "Vaqueros", slot: "piernas", color: "#3b5b8c", color2: "#5a3a22" },
+  { id: "pantalon", label: "Pantalón de vestir", slot: "piernas", color: "#2b303b", color2: "#121216" },
+  { id: "pantalon_corto", label: "Pantalón corto", slot: "piernas", color: "#55704a" },
+  { id: "peto", label: "Peto de trabajo", slot: "piernas", color: "#2f5f8f", color2: "#c9a23a" },
+  { id: "falda", label: "Falda", slot: "piernas", color: "#7a3b69" },
+  { id: "zapatillas", label: "Zapatillas", slot: "pies", color: "#f1f1f4", color2: "#d94f3a" },
+  { id: "botas", label: "Botas", slot: "pies", color: "#5a3a22", color2: "#241710" },
+  { id: "zapatos", label: "Zapatos", slot: "pies", color: "#2a1c14" },
   { id: "capa", label: "Capa", slot: "espalda", color: "#8e1b1b" },
   { id: "mochila", label: "Mochila", slot: "espalda", color: "#55703f", color2: "#2f3d25" },
   { id: "cartuchera", label: "Cartuchera", slot: "accesorio", color: "#5a3a22", color2: "#2b2b30" },
   { id: "bolso", label: "Bolso", slot: "accesorio", color: "#7d4e2d" },
+  { id: "gafas", label: "Gafas de sol", slot: "accesorio", color: "#16161c" },
+  { id: "bufanda", label: "Bufanda", slot: "accesorio", color: "#c0392b", color2: "#f0e6d2" },
+  { id: "reloj", label: "Reloj", slot: "accesorio", color: "#2b2b30", color2: "#d9dde4" },
+  { id: "guantes", label: "Guantes", slot: "accesorio", color: "#6b4a2b" },
+  { id: "cinturon", label: "Cinturón de herramientas", slot: "accesorio", color: "#8a5a32", color2: "#3a2616" },
   { id: "katana", label: "Katana", slot: "arma", color: "#d5d9e2", color2: "#2a2420" },
   { id: "pistola", label: "Pistola", slot: "arma", color: "#2c2f36" },
   { id: "rifle", label: "Rifle", slot: "arma", color: "#2c2f36", color2: "#6b4a2b" },
   { id: "bate", label: "Bate de béisbol", slot: "arma", color: "#c49a6c" },
   { id: "mandoble", label: "Mandoble", slot: "arma", color: "#c9ced8", color2: "#4a3322" },
+  // Espada láser: el color es el de la hoja (y el de la luz que emite).
+  { id: "sable", label: "Espada láser", slot: "arma", color: "#46c8ff", color2: "#3a3d46" },
+  // Herramientas: el color es el del mango.
+  { id: "llave", label: "Llave inglesa", slot: "herramienta", color: "#c0392b" },
+  { id: "martillo", label: "Martillo", slot: "herramienta", color: "#a8743f" },
+  { id: "destornillador", label: "Destornillador", slot: "herramienta", color: "#e2b714", color2: "#1f1f24" },
+  { id: "linterna", label: "Linterna", slot: "herramienta", color: "#fff1b8", color2: "#2c2f36" },
+  { id: "hacha", label: "Hacha", slot: "herramienta", color: "#9a6a3a" },
 ];
 export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i])) as Record<ItemId, (typeof ITEMS)[number]>;
 
@@ -59,11 +92,34 @@ export const emptyOutfit = (): Outfit => ({ items: [], colors: {}, usePalette: f
 export function toggleItem(o: Outfit, id: ItemId): Outfit {
   if (o.items.includes(id)) return { ...o, items: o.items.filter((i) => i !== id) };
   const slot = ITEM_BY_ID[id].slot;
-  const keep = slot === "accesorio" ? o.items : o.items.filter((i) => ITEM_BY_ID[i].slot !== slot);
+  const clash = (s: Slot) => s === slot || (HAND_SLOTS.includes(slot) && HAND_SLOTS.includes(s));
+  const keep = slot === "accesorio" ? o.items : o.items.filter((i) => !clash(ITEM_BY_ID[i].slot));
   return { ...o, items: [...keep, id] };
 }
 export const equippedWeapon = (o: Outfit | undefined): ItemId | null =>
   o?.items.find((i) => ITEM_BY_ID[i].slot === "arma") ?? null;
+export const equippedTool = (o: Outfit | undefined): ItemId | null =>
+  o?.items.find((i) => ITEM_BY_ID[i].slot === "herramienta") ?? null;
+/** Lo que lleva en la mano derecha (arma o herramienta). */
+export const heldItem = (o: Outfit | undefined): ItemId | null => equippedWeapon(o) ?? equippedTool(o);
+
+/** Atuendos completos: sustituyen todo lo que lleve puesto. */
+export const OUTFITS: { id: string; label: string; items: ItemId[] }[] = [
+  { id: "obrero", label: "Obrero", items: ["casco", "camiseta", "peto", "botas", "guantes", "cinturon", "llave"] },
+  { id: "carpintero", label: "Carpintero", items: ["gorra", "camiseta", "vaqueros", "botas", "cinturon", "martillo"] },
+  { id: "ejecutivo", label: "Ejecutivo", items: ["traje", "pantalon", "zapatos", "reloj", "gafas"] },
+  { id: "deportista", label: "Deportista", items: ["cinta", "camiseta", "pantalon_corto", "zapatillas", "reloj"] },
+  { id: "urbano", label: "Urbano", items: ["gorra", "sudadera", "baggy", "zapatillas", "mochila"] },
+  { id: "vaquero", label: "Vaquero", items: ["sombrero", "chaleco", "vaqueros", "botas", "bufanda", "cartuchera", "pistola"] },
+  { id: "explorador", label: "Explorador", items: ["sombrero", "gabardina", "vaqueros", "botas", "mochila", "linterna"] },
+  { id: "lenador", label: "Leñador", items: ["gorra", "chaqueta", "vaqueros", "botas", "guantes", "hacha"] },
+  { id: "invierno", label: "Invierno", items: ["sudadera", "vaqueros", "botas", "bufanda", "guantes"] },
+  { id: "verano", label: "Verano", items: ["sombrero", "camiseta", "falda", "zapatillas", "gafas", "bolso"] },
+  { id: "samurai", label: "Samurái", items: ["tunica", "baggy", "zapatos", "katana"] },
+  { id: "caballero", label: "Caballero", items: ["armadura", "capa", "botas", "mandoble"] },
+];
+/** Pone un atuendo completo (respetando los colores elegidos antes). */
+export const applyOutfit = (o: Outfit, id: string): Outfit => ({ ...o, items: [...(OUTFITS.find((x) => x.id === id)?.items ?? [])] });
 
 /** Primitiva del equipo, en espacio de pantalla (píxeles del sprite). */
 export type Prim = {
@@ -171,6 +227,17 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
         if (foreTo > 0) shell(`forearm${s}`, 0, foreTo, mF, extra);
       }
       shellVolumes(["delts"], mU, extra);
+    };
+    /** Ejes de la cabeza: radio, arriba, delante, lado y coronilla. */
+    const headKit = () => {
+      const h = "head" as BoneId;
+      return { r: B(h).r0, up: axis(h), fwd: mulV(back(h), -1), side: lat(h), top: B(h).end };
+    };
+    /** Anillo de cápsulas finas alrededor del eje "up" (alas de sombrero, cintas). */
+    const ringAround = (c: Vec3, up: Vec3, R: number, tube: number, extra: Partial<Prim> = {}, n = 14) => {
+      const e1 = norm(cross(up, Math.abs(up.y) < 0.9 ? Y : X)), e2 = cross(up, e1);
+      const pt = (i: number) => { const th = (i / n) * Math.PI * 2; return comb(c, [e1, Math.cos(th) * R], [e2, Math.sin(th) * R]); };
+      for (let i = 0; i < n; i++) push({ a: pt(i), b: pt(i + 1), r0: tube + 0.25, r1: tube + 0.25, sub: 5, ...extra });
     };
     switch (item) {
       case "gorra": {
@@ -342,6 +409,171 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
         push({ a: P(th, 0.04, 1.15, -0.1), b: P(th, -0.1, 1.15, -0.4), r0: B(th).r0 * 0.16, r1: B(th).r0 * 0.16, color: c2, sub: 5 });
         break;
       }
+      // ---------- Cabeza ----------
+      case "sombrero": {
+        const { r, up, top } = headKit();
+        // Copa (algo hundida por arriba) + ala ancha hecha de anillos concéntricos + cinta.
+        push({ a: comb(top, [up, -0.75 * r]), b: comb(top, [up, 0.32 * r]), r0: 1.04 * r, r1: 0.84 * r, sub: 5 });
+        ringAround(comb(top, [up, -0.55 * r]), up, 1.06 * r, 0.13 * r, { color: c2, sub: 6 });
+        for (const R of [1.2, 1.42, 1.64]) ringAround(comb(top, [up, -0.68 * r]), up, R * r, 0.12 * r, { sub: 5 });
+        break;
+      }
+      case "casco": {
+        const { r, up, fwd, top, side } = headKit();
+        // Casco de obra: cúpula, cresta central, reborde todo alrededor y visera corta delante.
+        push({ a: comb(top, [up, -0.78 * r]), b: comb(top, [up, -0.78 * r]), r0: 1.12 * r, r1: 1.12 * r, sub: 5, mat: "plastico" });
+        const crest = (k: number) => comb(top, [up, -0.78 * r + 1.12 * r * Math.cos(k)], [fwd, 1.12 * r * Math.sin(k)]);
+        for (let i = 0; i < 4; i++) push({ a: crest(-1 + (2 * i) / 4), b: crest(-1 + (2 * (i + 1)) / 4), r0: 0.14 * r, r1: 0.14 * r, color: c2, sub: 6, mat: "plastico" });
+        ringAround(comb(top, [up, -1.12 * r]), up, 1.12 * r, 0.12 * r, { sub: 6, mat: "plastico" });
+        const c = comb(top, [up, -1.12 * r]);
+        push({ a: comb(c, [fwd, 0.9 * r]), b: comb(c, [fwd, 1.35 * r], [up, -0.08 * r]), r0: 0.55 * r, r1: 0.5 * r, sub: 5, mat: "plastico",
+          ell: { lat: side, fwd: up, depth: 0.2 } });
+        break;
+      }
+      case "cinta": {
+        const { r, up, fwd, top } = headKit();
+        ringAround(comb(top, [up, -1.25 * r]), up, 0.96 * r, 0.14 * r, { sub: 5 });
+        // Nudo y cintas sueltas detrás.
+        const k = comb(top, [up, -1.25 * r], [fwd, -0.98 * r]);
+        push({ a: k, b: k, r0: 0.2 * r, r1: 0.2 * r, sub: 6 });
+        for (const s of [-1, 1]) push({ a: k, b: comb(k, [fwd, -0.35 * r], [up, -0.9 * r], [lat("head"), 0.25 * r * s]), r0: 0.12 * r, r1: 0.09 * r, sub: 6 });
+        break;
+      }
+      // ---------- Torso ----------
+      case "camiseta":
+        torso(1.1, 0.3);
+        sleeves(0.42, 0, 1.26, 1);
+        band("spine", 0.3, 1.1, 0.008);
+        break;
+      case "sudadera": {
+        torso(1.18, 0.12);
+        sleeves(1, 0.9, 1.32, 1.44);
+        band("spine", 0.14, 1.18, 0.014, { sub: 6 });
+        for (const s of ["L", "R"] as const) band(`forearm${s}`, 0.9, 1.44, 0.012, { sub: s === "L" ? 1 : 2 });
+        // Capucha recogida a la espalda, cordones y bolsillo canguro delante.
+        const d = depthOf("chest"), ds = depthOf("spine");
+        push({ a: P("chest", 0.98, -0.6, -d * 0.95), b: P("chest", 0.98, 0.6, -d * 0.95), r0: rAt("chest", 1) * 0.42, r1: rAt("chest", 1) * 0.42, sub: 5 });
+        for (const s of [-1, 1]) push({ a: P("chest", 0.96, 0.2 * s, d * 1.2), b: P("chest", 0.72, 0.22 * s, d * 1.26), r0: U * 0.005 + 0.2, r1: U * 0.005 + 0.2, color: c2, sub: 5 });
+        push({ a: P("spine", 0.42, -0.5, ds * 1.24), b: P("spine", 0.42, 0.5, ds * 1.24), r0: rAt("spine", 0.42) * 0.3, r1: rAt("spine", 0.42) * 0.3, sub: 6,
+          ell: { lat: axis("spine"), fwd: back("spine"), depth: 0.3 } });
+        break;
+      }
+      case "traje": {
+        torso(1.13, 0.1);
+        sleeves(1, 0.93, 1.26, 1.32);
+        band("spine", 0.12, 1.13, 0.01);
+        // Camisa (cuello en V), corbata y botones.
+        const d = depthOf("chest") * 1.2;
+        for (const s of [-1, 1]) push({ a: P("chest", 1.0, 0.36 * s, d * 0.92), b: P("chest", 0.58, 0.02 * s, d), r0: U * 0.009, r1: U * 0.006, color: "#f2f2f2", sub: 6 });
+        push({ a: P("chest", 0.97, 0, d), b: P("chest", 0.92, 0, d), r0: U * 0.011, r1: U * 0.011, color: c2, sub: 7 });
+        push({ a: P("chest", 0.92, 0, d * 1.02), b: P("chest", 0.42, 0, d * 1.06), r0: U * 0.008, r1: U * 0.012, color: c2, sub: 7 });
+        for (const t of [0.12, 0.3]) { const q = P("chest", t, 0, d * 0.98); push({ a: q, b: q, r0: U * 0.006, r1: U * 0.006, color: "#111116", sub: 5 }); }
+        break;
+      }
+      // ---------- Piernas ----------
+      case "vaqueros":
+      case "pantalon":
+      case "peto":
+      case "pantalon_corto": {
+        const short = item === "pantalon_corto";
+        shell("spine", 0, 0.26, 1.2);
+        shellVolumes(["glutes"], 1.1);
+        for (const s of ["L", "R"] as const) {
+          if (short) shell(`thigh${s}`, 0, 0.58, 1.32);
+          else { shell(`thigh${s}`, 0, 1, 1.13); shell(`shin${s}`, 0, 0.94, 1.2); }
+        }
+        if (item !== "peto") {
+          band("spine", 0.3, 1.2, 0.012, { color: short ? c1 : c2, sub: 5 });
+          if (item === "vaqueros") { const q = P("spine", 0.3, 0, depthOf("spine") * 1.32); push({ a: q, b: q, r0: U * 0.011, r1: U * 0.011, color: "#c9a23a", mat: "metal", sub: 6 }); }
+        }
+        if (item === "peto") {
+          // Peto: pechera delante, tirantes por encima de los hombros y botones metálicos.
+          // Va por encima de camisetas y camisas (se separa algo más del cuerpo que ellas).
+          const d = depthOf("chest");
+          shellVolumes(["bust"], 1.18);
+          push({ a: P("chest", 0.0, 0, d * 1.3), b: P("chest", 0.56, 0, d * 1.34), r0: rAt("chest", 0) * 0.62, r1: rAt("chest", 0.56) * 0.5, sub: 0,
+            ell: { lat: lat("chest"), fwd: back("chest"), depth: 0.22 } });
+          shell("spine", 0.2, 0.75, 1.2);
+          for (const s of [-1, 1]) {
+            const pts = [P("chest", 0.56, 0.42 * s, d * 1.34), P("chest", 1.06, 0.5 * s, 0.1), P("chest", 0.45, 0.3 * s, -d * 1.32)];
+            for (let i = 0; i < 2; i++) push({ a: pts[i], b: pts[i + 1], r0: U * 0.008 + 0.2, r1: U * 0.008 + 0.2, sub: 5 });
+            push({ a: pts[0], b: pts[0], r0: U * 0.009, r1: U * 0.009, color: c2, mat: "metal", sub: 6 });
+          }
+        }
+        break;
+      }
+      case "falda":
+        // El vuelo es tela (cloth.ts); aquí solo la cinturilla.
+        band("spine", 0.3, 1.2, 0.012, { sub: 5 });
+        break;
+      // ---------- Calzado ----------
+      case "zapatillas":
+      case "botas":
+      case "zapatos":
+        for (const s of ["L", "R"] as const) {
+          const f = `foot${s}` as BoneId, sb = s === "L" ? 3 : 4;
+          const soleR = (t: number) => rAt(f, Math.max(0, Math.min(1, t)));
+          if (item === "botas") {
+            shell(`shin${s}`, 0.6, 1, 1.32, { sub: sb });
+            band(`shin${s}`, 0.62, 1.34, 0.01, { color: c2, sub: sb });
+          }
+          shell(f, -0.3, 1.12, item === "zapatos" ? 1.18 : 1.3, { sub: sb, ...(item === "zapatos" ? { mat: "plastico" as const } : {}) });
+          // Suela (el eje "atrás" del pie apunta hacia el suelo).
+          const a = P(f, -0.35, 0, -0.62), b = P(f, 1.12, 0, -0.5);
+          push({ a, b, r0: soleR(0) * 0.78, r1: soleR(1) * 0.85, color: item === "zapatos" ? "#141010" : c2, sub: sb + 3, far: isFar(a, b) });
+          if (item === "zapatillas") {
+            // Cordones
+            for (const t of [0.35, 0.6]) { const q = P(f, t, 0, 1.25); push({ a: q, b: q, r0: U * 0.005 + 0.2, r1: U * 0.005 + 0.2, color: c2, sub: sb, far: isFar(q, q) }); }
+          }
+        }
+        break;
+      // ---------- Accesorios ----------
+      case "gafas": {
+        const { r, up, fwd, top, side } = headKit();
+        const eye = comb(top, [up, -1.12 * r]);
+        const lens = (s: number) => comb(eye, [fwd, 0.86 * r], [side, 0.36 * r * s]);
+        for (const s of [-1, 1]) {
+          push({ a: lens(s), b: lens(s), r0: 0.24 * r, r1: 0.24 * r, sub: 5, mat: "plastico" });
+          push({ a: comb(eye, [fwd, 0.6 * r], [side, 0.86 * r * s]), b: comb(eye, [fwd, -0.15 * r], [side, 0.98 * r * s]), r0: 0.07 * r, r1: 0.07 * r, sub: 5 });
+        }
+        push({ a: lens(-1), b: lens(1), r0: 0.08 * r, r1: 0.08 * r, sub: 5 });
+        break;
+      }
+      case "bufanda": {
+        band("neck", 0.4, 1.75, 0.02, { sub: 5 });
+        band("neck", 0.05, 1.95, 0.018, { sub: 6 });
+        const d = depthOf("chest");
+        const a = P("chest", 0.98, 0.34, d * 1.15), b = P("chest", 0.55, 0.42, d * 1.25);
+        push({ a, b, r0: U * 0.02, r1: U * 0.018, sub: 5 });
+        push({ a: b, b: comb(b, [axis("chest"), -U * 0.012]), r0: U * 0.019, r1: U * 0.019, color: c2, sub: 6 });
+        break;
+      }
+      case "reloj": {
+        const fa = "forearmL" as BoneId;
+        band(fa, 0.88, 1.16, 0.007, { sub: 1 });
+        const q = P(fa, 0.88, 0, 1.2);
+        push({ a: q, b: q, r0: U * 0.012, r1: U * 0.012, color: c2, mat: "metal", sub: 1, far: isFar(q, q) });
+        break;
+      }
+      case "guantes":
+        for (const s of ["L", "R"] as const) {
+          const sb = s === "L" ? 1 : 2;
+          shell(`hand${s}`, -0.05, 1.02, 1.24, { sub: sb });
+          band(`forearm${s}`, 0.95, 1.26, 0.012, { sub: sb });
+        }
+        break;
+      case "cinturon": {
+        // Cinturón de herramientas: correa, dos bolsas a los lados y un destornillador asomando.
+        band("spine", 0.2, 1.22, 0.016, { sub: 5 });
+        const sp = "spine" as BoneId;
+        for (const s of [-1, 1]) {
+          const a = P(sp, 0.14, 1.12 * s, 0.3), b = P(sp, -0.12, 1.14 * s, 0.32);
+          push({ a, b, r0: rAt(sp, 0) * 0.34, r1: rAt(sp, 0) * 0.3, sub: 6, ell: { lat: back(sp), fwd: lat(sp), depth: 0.55 } });
+          push({ a: P(sp, 0.16, 1.14 * s, 0.32), b: P(sp, 0.1, 1.2 * s, 0.5), r0: rAt(sp, 0) * 0.2, r1: rAt(sp, 0) * 0.16, color: c2, sub: 5 });
+        }
+        push({ a: P(sp, 0.14, -1.05, 0.45), b: P(sp, 0.34, -1.02, 0.5), r0: U * 0.006, r1: U * 0.006, color: "#e2b714", sub: 5 });
+        break;
+      }
       default:
         weapon(item);
     }
@@ -357,6 +589,9 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
       const Dfist = norm(comb({ x: 0, y: 0, z: 0 }, [thumb, Math.cos(tilt)], [Xh, Math.sin(tilt)]));
       const at = (D: Vec3, k: number, o: Vec3 = G) => comb(o, [D, u(k)]);
       const blade: Partial<Prim> = { mat: "metal", sub: 5 };
+      const steel = "#9aa1ad";
+      /** Dirección "hacia delante" del puño (nudillos), perpendicular al mango D. */
+      const fore = (D: Vec3) => norm(comb(Xh, [D, -(Xh.x * D.x + Xh.y * D.y + Xh.z * D.z)]));
       switch (id) {
         case "katana": {
           const D = Dfist, edge = norm(cross(D, Yh));
@@ -374,6 +609,57 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
           push({ a: comb(g, [Yh, -u(0.1)]), b: comb(g, [Yh, u(0.1)]), r0: u(0.012), r1: u(0.012), color: c1, mat: "metal", sub: 5 });
           push({ a: at(D, 0.08), b: at(D, 0.78), r0: u(0.022), r1: u(0.01), color: c1, ...blade,
             ell: { lat: Yh, fwd: flat, depth: 0.28 } });
+          break;
+        }
+        case "sable": {
+          // Empuñadura metálica con anillas y botón; la hoja es de luz (material Luz, emite con su color).
+          const D = Dfist;
+          push({ a: at(D, -0.085), b: at(D, 0.055), r0: u(0.0115), r1: u(0.0115), color: "#b9bec8", mat: "metal", sub: 5 });
+          for (const k of [-0.06, -0.035, -0.01]) push({ a: at(D, k), b: at(D, k + 0.012), r0: u(0.0128), r1: u(0.0128), color: c2, sub: 5 });
+          push({ a: at(D, 0.055), b: at(D, 0.066), r0: u(0.014), r1: u(0.014), color: c2, mat: "metal", sub: 5 });
+          push({ a: comb(at(D, 0.02), [Yh, u(0.011)]), b: comb(at(D, 0.02), [Yh, u(0.011)]), r0: u(0.004), r1: u(0.004), color: "#d33", sub: 5 });
+          push({ a: at(D, 0.07), b: at(D, 0.6), r0: u(0.0105), r1: u(0.0095), color: c1, mat: "luz", sub: 5 });
+          break;
+        }
+        // ---------- Herramientas (salen del puño por el lado del pulgar) ----------
+        case "llave": {
+          const D = Dfist, f = fore(D);
+          push({ a: at(D, -0.075), b: at(D, 0.05), r0: u(0.012), r1: u(0.011), sub: 5, mat: "plastico" });
+          push({ a: at(D, 0.05), b: at(D, 0.17), r0: u(0.008), r1: u(0.009), color: steel, mat: "metal", sub: 5, ell: { lat: f, fwd: Yh, depth: 0.5 } });
+          push({ a: at(D, 0.185), b: at(D, 0.185), r0: u(0.02), r1: u(0.02), color: steel, mat: "metal", sub: 5 });
+          for (const s of [-1, 1]) push({ a: comb(at(D, 0.19), [f, u(0.014) * s]), b: comb(at(D, 0.228), [f, u(0.015) * s]), r0: u(0.0075), r1: u(0.007), color: steel, mat: "metal", sub: 5 });
+          break;
+        }
+        case "martillo": {
+          const D = Dfist, f = fore(D), h = at(D, 0.2);
+          push({ a: at(D, -0.08), b: at(D, 0.205), r0: u(0.0105), r1: u(0.009), sub: 5 });
+          push({ a: comb(h, [f, -u(0.035)]), b: comb(h, [f, u(0.05)]), r0: u(0.013), r1: u(0.017), color: steel, mat: "metal", sub: 5 });
+          // Orejas para sacar clavos, curvadas hacia el mango.
+          push({ a: comb(h, [f, -u(0.035)]), b: comb(at(D, 0.175), [f, -u(0.06)]), r0: u(0.009), r1: u(0.006), color: steel, mat: "metal", sub: 5 });
+          break;
+        }
+        case "destornillador": {
+          const D = Dfist;
+          push({ a: at(D, -0.055), b: at(D, 0.055), r0: u(0.014), r1: u(0.013), sub: 5, mat: "plastico" });
+          push({ a: at(D, 0.055), b: at(D, 0.068), r0: u(0.009), r1: u(0.008), color: c2, sub: 5, mat: "plastico" });
+          push({ a: at(D, 0.068), b: at(D, 0.185), r0: u(0.0038), r1: u(0.0032), color: steel, mat: "metal", sub: 5 });
+          break;
+        }
+        case "linterna": {
+          // El color es el de la luz: la lente es de material Luz e ilumina alrededor.
+          const D = Dfist;
+          push({ a: at(D, -0.065), b: at(D, 0.09), r0: u(0.012), r1: u(0.012), color: c2, mat: "metal", sub: 5 });
+          push({ a: at(D, 0.09), b: at(D, 0.122), r0: u(0.013), r1: u(0.018), color: c2, mat: "metal", sub: 5 });
+          push({ a: at(D, 0.126), b: at(D, 0.126), r0: u(0.014), r1: u(0.014), color: c1, mat: "luz", sub: 5 });
+          break;
+        }
+        case "hacha": {
+          const D = Dfist, f = fore(D);
+          push({ a: at(D, -0.1), b: at(D, 0.4), r0: u(0.0105), r1: u(0.01), sub: 5 });
+          const h = at(D, 0.36);
+          push({ a: comb(h, [f, u(0.012)]), b: comb(h, [f, u(0.075)]), r0: u(0.022), r1: u(0.044), color: steel, mat: "metal", sub: 5,
+            ell: { lat: D, fwd: Yh, depth: 0.22 } });
+          push({ a: comb(h, [f, -u(0.012)]), b: comb(h, [f, -u(0.028)]), r0: u(0.014), r1: u(0.013), color: steel, mat: "metal", sub: 5 });
           break;
         }
         case "bate": {
