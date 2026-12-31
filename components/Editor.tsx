@@ -38,7 +38,10 @@ type Snap = { pose: Pose; hand: HandPose; creature?: { id: CreatureId; pose: Cre
 const CREATURE_CATS: { id: string; label: string }[] = [
   { id: "animales", label: "Animales" }, { id: "fantasia", label: "Fantasía" }, { id: "maquinas", label: "Máquinas" },
 ];
-import { DEFAULT_LIGHT, PALETTES, STYLES, defaultEmission, defaultMaterials, renderFrame, renderSprite, type StyleId } from "@/lib/mannequin/render";
+import {
+  DEFAULT_LIGHT, LIMIT_OPTIONS, PALETTES, SHADER_PRESETS, STYLES, defaultEmission, defaultMaterials, renderFrame, renderSprite, shaderPreset,
+  type DitherMode, type LimitPalette, type OutlineMode, type Shader, type StyleId,
+} from "@/lib/mannequin/render";
 import LeftPanel from "@/components/LeftPanel";
 import { emptyOutfit, equippedInstrument, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
 import { clothPositions, isCloth, rigFor, simStep, toLocal } from "@/lib/mannequin/cloth";
@@ -108,6 +111,11 @@ export default function Editor({ username }: { username: string }) {
   const [resolution, setResolution] = useState(64);
   const [style, setStyle] = useState<StyleId>("sombreado");
   const [paletteId, setPaletteId] = useState(PALETTES[0].id);
+  // Shader de pixel art y sombra en el suelo.
+  const [shader, setShader] = useState<Shader>(() => shaderPreset("basico"));
+  const [groundShadow, setGroundShadow] = useState(false);
+  /** Cambia un ajuste del shader (deja de ser un estilo predefinido). */
+  const tweakShader = (patch: Partial<Shader>) => { setShader((sh) => ({ ...sh, ...patch, id: "personalizado" })); setStyle("sombreado"); };
   const [preset, setPreset] = useState<PresetId>("hombre");
   const [bodies, setBodies] = useState(allBodies);
   const body = bodies[preset];
@@ -194,8 +202,8 @@ export default function Editor({ username }: { username: string }) {
 
   // ---------- Render del sprite ----------
   const renderOpts = useMemo(
-    () => ({ resolution, preset, body, pose, style, palette, light, materials, camera, outfit, cloth, clothLive: physics, clothPose, emission, subject }),
-    [resolution, preset, body, pose, style, palette, light, materials, camera, outfit, cloth, physics, clothPose, emission, subject],
+    () => ({ resolution, preset, body, pose, style, palette, light, materials, camera, outfit, cloth, clothLive: physics, clothPose, emission, subject, shader, groundShadow }),
+    [resolution, preset, body, pose, style, palette, light, materials, camera, outfit, cloth, physics, clothPose, emission, subject, shader, groundShadow],
   );
   // La hoja ocupa todo el lienzo: se renderiza la zona visible (no solo el marco de exportación).
   const sprite = useMemo(() => {
@@ -1603,6 +1611,48 @@ export default function Editor({ username }: { username: string }) {
                 </button>
               ))}
             </div>
+            <div className="subhead">Shader</div>
+            <div className="pose-grid">
+              {SHADER_PRESETS.map((p) => (
+                <button key={p.id} title={p.hint} className={`btn ${shader.id === p.id ? "active" : ""}`}
+                  onClick={() => { setShader(shaderPreset(p.id)); setStyle("sombreado"); }}>{p.label}</button>
+              ))}
+            </div>
+            <p className="muted small">{SHADER_PRESETS.find((p) => p.id === shader.id)?.hint ?? "Ajustes propios."}</p>
+            <label className="check" title="Sombra bajo la figura (se exporta con el sprite)">
+              <input type="checkbox" checked={groundShadow} onChange={(e) => setGroundShadow(e.target.checked)} /> Sombra en el suelo
+            </label>
+            <details className="fine">
+              <summary>Ajustes del shader</summary>
+              <Slider label="Tonos" value={shader.tones} min={2} max={6} step={1} def={3} onChange={(v) => tweakShader({ tones: v })} />
+              <Slider label="Matiz" value={shader.hueShift} min={0} max={1} step={0.01} def={0} onChange={(v) => tweakShader({ hueShift: v })} />
+              <Slider label="Contraste" value={shader.contrast} min={0.4} max={1.6} step={0.01} def={1} onChange={(v) => tweakShader({ contrast: v })} />
+              <Slider label="Exposición" value={shader.exposure} min={-0.5} max={0.5} step={0.01} def={0} onChange={(v) => tweakShader({ exposure: v })} />
+              <label className="field">
+                <span>Tramado</span>
+                <select value={shader.dither} onChange={(e) => tweakShader({ dither: e.target.value as DitherMode })}>
+                  <option value="ninguno">Ninguno</option><option value="bayer">Bayer (ordenado)</option><option value="ruido">Ruido</option><option value="lineas">Líneas (grabado)</option>
+                </select>
+              </label>
+              {shader.dither !== "ninguno" && <Slider label="Ancho tramado" value={shader.ditherWidth} min={0} max={1} step={0.01} def={0.4} onChange={(v) => tweakShader({ ditherWidth: v })} />}
+              <label className="field">
+                <span>Contorno</span>
+                <select value={shader.outline} onChange={(e) => tweakShader({ outline: e.target.value as OutlineMode })}>
+                  <option value="negro">Negro</option><option value="selectivo">Selectivo (del color)</option><option value="suave">Suave</option><option value="ninguno">Sin contorno</option>
+                </select>
+              </label>
+              <label className="check"><input type="checkbox" checked={shader.inner} onChange={(e) => tweakShader({ inner: e.target.checked })} /> Líneas interiores</label>
+              <Slider label="Luz de borde" value={shader.rim} min={0} max={1} step={0.01} def={0} onChange={(v) => tweakShader({ rim: v })} />
+              <Slider label="Oclusión" value={shader.ao} min={0} max={1} step={0.01} def={0} onChange={(v) => tweakShader({ ao: v })} />
+              <Slider label="Pincelada" value={shader.texture} min={0} max={1} step={0.01} def={0} onChange={(v) => tweakShader({ texture: v })} />
+              <Slider label="Brillos" value={shader.highlight} min={0} max={1} step={0.01} def={0.3} onChange={(v) => tweakShader({ highlight: v })} />
+              <label className="field">
+                <span>Paleta limitada</span>
+                <select value={shader.limit} onChange={(e) => tweakShader({ limit: e.target.value as LimitPalette })}>
+                  {LIMIT_OPTIONS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                </select>
+              </label>
+            </details>
           </section>
 
           <section>

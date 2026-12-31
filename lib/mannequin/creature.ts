@@ -536,10 +536,10 @@ const DRAGON: CreatureDef = {
       return [
         { id: `ala${sd}1`, label: `Ala ${side} (hombro)`, parent: "pecho", offset: [0.2, -0.11, z * 0.1], len: 0.26, r0: 0.038, r1: 0.03, rest: [-125, -z * 25, 0], group: g, limb: true,
           lim: { a: [-200, 40], s: [-110, 110] }, handle: { axes: ["a", "s"] } },
-        { id: `ala${sd}2`, label: `Ala ${side} (codo)`, parent: `ala${sd}1`, len: 0.3, r0: 0.03, r1: 0.022, rest: [105, 0, 0], group: g, limb: true, lim: { a: [-20, 170], s: [-30, 30] }, handle: { chain: 2 } },
+        { id: `ala${sd}2`, label: `Ala ${side} (codo)`, parent: `ala${sd}1`, len: 0.3, r0: 0.03, r1: 0.022, rest: [105, 0, 0], group: g, limb: true, lim: { a: [-20, 170], s: [-60, 60] }, handle: { chain: 2 } },
         ...[0, 1, 2].map((i): CBone => ({
           id: `ala${sd}${i + 3}`, label: `Ala ${side} (dedo ${i + 1})`, parent: `ala${sd}2`, len: [0.44, 0.38, 0.3][i], r0: 0.016, r1: 0.006,
-          rest: [[165, 145, 125][i], 0, 0], group: g, limb: true, lim: { a: [60, 200], s: [-30, 30] }, handle: {},
+          rest: [[165, 145, 125][i], 0, 0], group: g, limb: true, lim: { a: [-120, 200], s: [-85, 85] }, handle: { axes: ["a", "s"] },
         })),
       ];
     }),
@@ -580,8 +580,8 @@ const DRAGON: CreatureDef = {
   poses: [
     { id: "pie", label: "De pie", spec: {} },
     { id: "alas", label: "Alas abiertas", spec: {
-      alad1: { a: -95, s: 70 }, alad2: { a: 25 }, alad3: { a: 125 }, alad4: { a: 150 }, alad5: { a: 175 },
-      alai1: { a: -95, s: -70 }, alai2: { a: 25 }, alai3: { a: 125 }, alai4: { a: 150 }, alai5: { a: 175 },
+      // Calculadas: brazos hacia fuera y arriba, dedos abiertos hacia atrás (la membrana queda detrás del brazo).
+      alad1: { a: -83, s: 43 }, alad2: { a: 5, s: 33 }, alad3: { a: -23, s: 12 }, alad4: { a: -60, s: 24 }, alad5: { a: -94, s: 34 }, alai1: { a: -83, s: -43 }, alai2: { a: 5, s: -32 }, alai3: { a: -23, s: -11 }, alai4: { a: -60, s: -23 }, alai5: { a: -94, s: -34 },
       cuello1: { a: -60 }, cuello2: { a: -10 }, cabeza: { a: 70 } } },
     { id: "rugir", label: "Rugiendo", spec: {
       cadera: { a: -12 }, cuello1: { a: -50 }, cuello2: { a: -20 }, cuello3: { a: -15 }, cabeza: { a: 55 }, mandibula: { a: 42 },
@@ -589,8 +589,8 @@ const DRAGON: CreatureDef = {
       dd1: { a: 120 }, dd2: { a: -60 }, dd3: { a: -40 }, cola1: { a: -170 }, cola2: { a: -8 }, cola3: { a: -8 } } },
     { id: "volar", label: "Volando", spec: {
       cuello1: { a: -20 }, cuello2: { a: 0 }, cuello3: { a: 0 }, cabeza: { a: 25 },
-      alad1: { a: -70, s: 80 }, alad2: { a: 15 }, alad3: { a: 120 }, alad4: { a: 150 }, alad5: { a: 178 },
-      alai1: { a: -70, s: -80 }, alai2: { a: 15 }, alai3: { a: 120 }, alai4: { a: 150 }, alai5: { a: 178 },
+      // Calculadas: alas estiradas del todo, casi horizontales, con los dedos abiertos hacia atrás.
+      alad1: { a: -25, s: 75 }, alad2: { a: 2, s: 9 }, alad3: { a: -7, s: 20 }, alad4: { a: -27, s: 51 }, alad5: { a: -78, s: 69 }, alai1: { a: -25, s: -74 }, alai2: { a: 2, s: -8 }, alai3: { a: -7, s: -20 }, alai4: { a: -27, s: -50 }, alai5: { a: -78, s: -69 },
       dd1: { a: 150 }, dd2: { a: -100 }, di1: { a: 150 }, di2: { a: -100 }, td1: { a: 140 }, td2: { a: 20 }, ti1: { a: 140 }, ti2: { a: 20 },
       cola1: { a: 180 }, cola2: { a: 0 }, cola3: { a: 0 }, cola4: { a: 0 }, cola5: { a: 0 }, cola6: { a: 0 }, cola7: { a: 0 } } },
     { id: "sentado", label: "Sentado", spec: {

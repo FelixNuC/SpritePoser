@@ -40,6 +40,63 @@ export const PALETTES: Palette[] = [
   { id: "verde", label: "Game Boy", colors: ["#0f380f", "#0f380f", "#306230", "#8bac0f", "#9bbc0f"] },
 ];
 
+// ---------- Shaders de pixel art ----------
+// Técnicas de sombreado que imitan estilos del pixel art (solo con el estilo Sombreado). "Básico" es el sombreado
+// original de tres tonos con contorno negro.
+export type DitherMode = "ninguno" | "bayer" | "ruido" | "lineas";
+export type OutlineMode = "negro" | "selectivo" | "suave" | "ninguno";
+export type LimitPalette = "libre" | "pico8" | "nes" | "gameboy" | "cga" | "1bit";
+export type Shader = {
+  id: string;
+  tones: number; // tonos de cada color (2–6)
+  dither: DitherMode; ditherWidth: number; // tramado en las transiciones entre tonos (0 = corte duro, 1 = muy ancho)
+  hueShift: number; // sombras hacia frío/violeta y luces hacia cálido (0–1)
+  outline: OutlineMode; inner: boolean; // contorno exterior y líneas interiores entre partes
+  rim: number; // luz de borde en el lado opuesto a la luz (contraluz)
+  ao: number; // oclusión ambiental: oscurece donde unas partes tapan a otras
+  texture: number; // textura de pincelada
+  highlight: number; // tamaño de los brillos especulares
+  limit: LimitPalette; // reduce los colores a una paleta clásica
+  contrast: number; // contraste de la iluminación (1 = normal)
+  exposure: number; // aclara (+) u oscurece (−) toda la figura
+};
+export const SHADER_PRESETS: { id: string; label: string; hint: string; s: Omit<Shader, "id"> }[] = [
+  { id: "basico", label: "Básico", hint: "Tres tonos y contorno negro (el sombreado original).",
+    s: { tones: 3, dither: "ninguno", ditherWidth: 0, hueShift: 0, outline: "negro", inner: true, rim: 0, ao: 0, texture: 0, highlight: 0.3, limit: "libre", contrast: 1, exposure: 0 } },
+  { id: "snes", label: "16 bits", hint: "Cuatro tonos con algo de tramado Bayer, contorno del color del objeto y brillos: estilo SNES/Mega Drive.",
+    s: { tones: 4, dither: "bayer", ditherWidth: 0.35, hueShift: 0.45, outline: "selectivo", inner: true, rim: 0, ao: 0.45, texture: 0, highlight: 0.55, limit: "libre", contrast: 1.1, exposure: 0 } },
+  { id: "moderno", label: "Moderno", hint: "Rampas con desplazamiento de matiz (sombras frías, luces cálidas), contorno selectivo, luz de borde y oclusión.",
+    s: { tones: 5, dither: "ninguno", ditherWidth: 0, hueShift: 0.85, outline: "selectivo", inner: true, rim: 0.55, ao: 0.6, texture: 0, highlight: 0.6, limit: "libre", contrast: 1.15, exposure: 0 } },
+  { id: "cel", label: "Cel / anime", hint: "Dos tonos muy marcados, brillo duro y contorno negro: como una animación.",
+    s: { tones: 2, dither: "ninguno", ditherWidth: 0, hueShift: 0.35, outline: "negro", inner: true, rim: 0.25, ao: 0, texture: 0, highlight: 0.8, limit: "libre", contrast: 1.3, exposure: 0 } },
+  { id: "pintado", label: "Pintado", hint: "Muchos tonos, textura de pincelada, sin contorno negro: más cerca de una ilustración.",
+    s: { tones: 6, dither: "ruido", ditherWidth: 0.2, hueShift: 0.7, outline: "suave", inner: false, rim: 0.35, ao: 0.8, texture: 0.6, highlight: 0.5, limit: "libre", contrast: 1.05, exposure: 0 } },
+  { id: "8bits", label: "8 bits", hint: "Tres tonos con tramado Bayer ancho y la paleta de la NES.",
+    s: { tones: 3, dither: "bayer", ditherWidth: 0.8, hueShift: 0.3, outline: "negro", inner: false, rim: 0, ao: 0.2, texture: 0, highlight: 0.4, limit: "nes", contrast: 1.15, exposure: 0 } },
+  { id: "pico8", label: "PICO-8", hint: "Paleta de 16 colores de PICO-8 con tramado.",
+    s: { tones: 3, dither: "bayer", ditherWidth: 0.55, hueShift: 0.5, outline: "negro", inner: true, rim: 0, ao: 0.3, texture: 0, highlight: 0.5, limit: "pico8", contrast: 1.15, exposure: 0 } },
+  { id: "gameboy", label: "Game Boy", hint: "Cuatro verdes con tramado ordenado.",
+    s: { tones: 4, dither: "bayer", ditherWidth: 0.6, hueShift: 0, outline: "negro", inner: true, rim: 0, ao: 0.3, texture: 0, highlight: 0.4, limit: "gameboy", contrast: 1.2, exposure: 0 } },
+  { id: "1bit", label: "1 bit", hint: "Blanco y negro con tramado, como los primeros Macintosh.",
+    s: { tones: 2, dither: "bayer", ditherWidth: 1, hueShift: 0, outline: "negro", inner: true, rim: 0, ao: 0.3, texture: 0, highlight: 0.3, limit: "1bit", contrast: 1.1, exposure: -0.12 } },
+  { id: "grabado", label: "Grabado", hint: "Sombras con líneas diagonales (tramado de grabado) y colores apagados.",
+    s: { tones: 3, dither: "lineas", ditherWidth: 0.9, hueShift: 0.15, outline: "negro", inner: true, rim: 0, ao: 0.4, texture: 0, highlight: 0.2, limit: "libre", contrast: 1.2, exposure: 0 } },
+  { id: "contraluz", label: "Contraluz", hint: "Figura oscura recortada por una luz de borde intensa (noir).",
+    s: { tones: 3, dither: "bayer", ditherWidth: 0.3, hueShift: 0.6, outline: "selectivo", inner: false, rim: 1, ao: 0.5, texture: 0, highlight: 0.3, limit: "libre", contrast: 0.7, exposure: -0.32 } },
+];
+export const shaderPreset = (id: string): Shader => ({ id, ...(SHADER_PRESETS.find((p) => p.id === id) ?? SHADER_PRESETS[0]).s });
+
+const LIMIT_PALETTES: Record<Exclude<LimitPalette, "libre">, { label: string; colors: string[]; byLuma?: boolean }> = {
+  pico8: { label: "PICO-8", colors: ["#000000", "#1d2b53", "#7e2553", "#008751", "#ab5236", "#5f574f", "#c2c3c7", "#fff1e8", "#ff004d", "#ffa300", "#ffec27", "#00e436", "#29adff", "#83769c", "#ff77a8", "#ffccaa"] },
+  nes: { label: "NES", colors: ["#000000", "#fcfcfc", "#bcbcbc", "#7c7c7c", "#a4e4fc", "#3cbcfc", "#0078f8", "#0000fc", "#b8b8f8", "#6888fc", "#0058f8", "#0000bc", "#d8b8f8", "#9878f8", "#6844fc", "#4428bc", "#f8b8f8", "#f878f8", "#d800cc", "#940084", "#f8a4c0", "#f85898", "#e40058", "#a80020", "#f0d0b0", "#f87858", "#f83800", "#a81000", "#fce0a8", "#fca044", "#e45c10", "#881400", "#f8d878", "#f8b800", "#ac7c00", "#503000", "#d8f878", "#b8f818", "#00b800", "#007800", "#b8f8b8", "#58d854", "#00a800", "#006800", "#b8f8d8", "#58f898", "#00a844", "#005800", "#00fcfc", "#00e8d8", "#008888", "#004058", "#f8d8f8", "#787878"] },
+  gameboy: { label: "Game Boy", colors: ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"], byLuma: true },
+  cga: { label: "CGA", colors: ["#000000", "#55ffff", "#ff55ff", "#ffffff"] },
+  "1bit": { label: "1 bit", colors: ["#141418", "#f2f0e6"], byLuma: true },
+};
+export const LIMIT_OPTIONS: { id: LimitPalette; label: string }[] = [
+  { id: "libre", label: "Sin límite" }, ...Object.entries(LIMIT_PALETTES).map(([id, p]) => ({ id: id as LimitPalette, label: p.label })),
+];
+
 export type MaterialId = "mate" | "plastico" | "metal" | "cristal" | "luz";
 
 export const MATERIALS: { id: MaterialId; label: string }[] = [
@@ -97,6 +154,10 @@ export type RenderOptions = {
   clothPose?: Pose;
   emission?: Emission;
   subject?: Subject;
+  /** Shader de pixel art (con el estilo Sombreado). Sin él, el básico. */
+  shader?: Shader;
+  /** Sombra en el suelo bajo la figura. */
+  groundShadow?: boolean;
 };
 
 type Shape = {
@@ -135,6 +196,66 @@ function hexToRgb(hex: string): RGB {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+// ---------- Color (HSL) ----------
+function rgbToHsl([r, g, b]: RGB): [number, number, number] {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+function hslToRgb(h: number, s: number, l: number): RGB {
+  h = ((h % 360) + 360) % 360 / 360; s = Math.max(0, Math.min(1, s)); l = Math.max(0, Math.min(1, l));
+  if (s === 0) return [l * 255, l * 255, l * 255];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const f = (t: number) => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+  return [f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255];
+}
+/** Gira el matiz h hacia `target` una fracción `k` del arco más corto. */
+const hueToward = (h: number, target: number, k: number) => h + (((target - h + 540) % 360) - 180) * k;
+/**
+ * Tono de una rampa de pixel art a partir de un color base: t = 0 (sombra más profunda) … 1 (luz). Con
+ * desplazamiento de matiz, las sombras viran hacia el violeta/azul (y ganan saturación) y las luces hacia el
+ * amarillo (y la pierden), como en las paletas hechas a mano.
+ */
+function rampTone(base: RGB, t: number, hue: number): RGB {
+  const [h, s, l] = rgbToHsl(base);
+  const d = t - 0.55;
+  if (d < 0) {
+    const k = -d / 0.55;
+    return hslToRgb(hueToward(h, 255, hue * 0.55 * k), s + hue * 0.38 * k * (1 - s), l * (1 - 0.66 * k));
+  }
+  const k = d / 0.45;
+  return hslToRgb(hueToward(h, 52, hue * 0.38 * k), s * (1 - hue * 0.25 * k) + hue * 0.12 * k * (1 - s), l + (1 - l) * 0.6 * k);
+}
+const luma = (c: RGB) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+/** RGB → OKLab (espacio perceptual), para elegir el color de paleta más parecido. */
+function oklab([r, g, b]: RGB): [number, number, number] {
+  const lin = (v: number) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const R = lin(r), G = lin(g), B = lin(b);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+/** Umbral de tramado (0–1) en el píxel (x, y) del sprite. */
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+function ditherAt(mode: DitherMode, x: number, y: number) {
+  if (mode === "bayer") return (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+  if (mode === "lineas") return (((x + y) % 4) + 4) % 4 / 4 + 0.125;
+  const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return h - Math.floor(h);
+}
+/** Ruido de valor suave (para la textura de pincelada). */
+function vnoise(x: number, y: number) {
+  const hash = (i: number, j: number) => { const h = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return h - Math.floor(h); };
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
 
 /** Triángulo de tela (vértices en pantalla y normales por vértice, hacia fuera). */
 type Tri = { p: [Vec3, Vec3, Vec3]; n: [Vec3, Vec3, Vec3]; group: number; mat: number; pal: number };
@@ -482,6 +603,22 @@ export function renderSprite(o: RenderOptions, clip?: Clip): SpriteImage {
   for (const t of tris) for (const v of t.p) {
     bx0 = Math.min(bx0, v.x - 2); bx1 = Math.max(bx1, v.x + 2); by0 = Math.min(by0, v.y - 2); by1 = Math.max(by1, v.y + 2);
   }
+  // Sombra en el suelo: elipse bajo la parte más baja de la figura (sus "pies").
+  let shadowE: { cx: number; cy: number; rx: number; ry: number } | null = null;
+  if (o.groundShadow && shapes.length) {
+    const bottom = Math.max(...shapes.map((sh) => Math.max(sh.a.y + sh.r0, sh.b.y + sh.r1)), ...tris.flatMap((t) => t.p.map((v) => v.y)));
+    const top = Math.min(...shapes.map((sh) => Math.min(sh.a.y - sh.r0, sh.b.y - sh.r1)));
+    const band = bottom - Math.max(2, (bottom - top) * 0.18);
+    let fx0 = Infinity, fx1 = -Infinity;
+    for (const sh of shapes) for (const [p, r] of [[sh.a, sh.r0], [sh.b, sh.r1]] as [Vec3, number][]) if (p.y + r >= band) { fx0 = Math.min(fx0, p.x - r); fx1 = Math.max(fx1, p.x + r); }
+    for (const t of tris) for (const v of t.p) if (v.y >= band) { fx0 = Math.min(fx0, v.x); fx1 = Math.max(fx1, v.x); }
+    if (fx1 > fx0) {
+      const rx = (fx1 - fx0) / 2 + Math.max(2, o.resolution / 40), cx = (fx0 + fx1) / 2;
+      const pitch = o.camera ? Math.abs(Math.sin(o.camera.pitch)) : 0;
+      shadowE = { cx, cy: bottom - 0.5, rx, ry: Math.max(1.2, rx * (0.22 + 0.6 * pitch)) };
+      bx0 = Math.min(bx0, cx - rx - 1); bx1 = Math.max(bx1, cx + rx + 1); by1 = Math.max(by1, bottom + shadowE.ry + 1);
+    }
+  }
   const ox = Math.max(c0.x0, Math.floor(bx0)), oy = Math.max(c0.y0, Math.floor(by0));
   const W = Math.min(c0.x1, Math.ceil(bx1)) - ox, Hh = Math.min(c0.y1, Math.ceil(by1)) - oy;
   if (!(W > 0 && Hh > 0)) return null;
@@ -538,6 +675,113 @@ export function renderSprite(o: RenderOptions, clip?: Clip): SpriteImage {
   const zGap = Math.max(0.6, o.resolution / 96);
   const NB = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 
+  // ---------- Shader de pixel art ----------
+  const sh = shaded && o.shader && o.shader.id !== "basico" ? o.shader : null;
+  const N = sh ? Math.max(2, Math.min(6, Math.round(sh.tones))) : 3;
+  const hue = sh?.hueShift ?? 0;
+  const baseOf = (pal: number): RGB => (pal === 0 ? hexToRgb(o.palette.colors[3]) : ramps[pal][3]);
+  const bandCache = new Map<number, { bands: RGB[]; deep: RGB; hl: RGB; rim: RGB }>();
+  const bandsOf = (pal: number) => {
+    let b = bandCache.get(pal);
+    if (!b) {
+      const base = baseOf(pal);
+      const bands = Array.from({ length: N }, (_, k) => rampTone(base, 0.1 + 0.8 * (k / (N - 1)), hue));
+      const deep = mix(rampTone(base, 0, hue), [10, 8, 20], 0.35);
+      const hl = mix(rampTone(base, 1, hue), [255, 255, 255], 0.45);
+      const rim = mix(rampTone(base, 1, hue), [255, 248, 228], 0.55);
+      b = { bands, deep, hl, rim };
+      bandCache.set(pal, b);
+    }
+    return b;
+  };
+  // Valor de luz (0–1) de cada píxel opaco, con contraste, textura y oclusión ambiental.
+  const vArr = sh ? new Float32Array(W * Hh) : null;
+  const litArr = sh ? new Float32Array(W * Hh) : null;
+  if (sh && vArr && litArr) {
+    const rA = Math.max(1, Math.round(o.resolution / 40));
+    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (!hasSolid(i) || isLight(i)) continue;
+      const nx = solid.n[i * 3], ny = solid.n[i * 3 + 1], nz = solid.n[i * 3 + 2];
+      const lit = nx * L.x + ny * L.y + nz * L.z;
+      litArr[i] = lit;
+      let v: number;
+      if (solid.mat[i] === 2) {
+        const up = 2 * nz * ny, m = 0.3 * lit + 0.7 * up;
+        v = m > 0.3 ? 0.95 : m > 0.06 ? 0.62 : m > -0.22 ? 0.3 : 0.1;
+      } else v = 0.5 + (0.5 * lit) * sh.contrast + sh.exposure;
+      if (solid.far[i]) v -= 0.18;
+      if (sh.texture > 0) {
+        const X = ox + x, Y = oy + y;
+        // Trazos alargados en diagonal (pinceladas) y algo de variación más fina.
+        const k = Math.max(0.5, o.resolution / 96);
+        v += (vnoise((X * 0.2 + Y * 0.09) / k, (Y * 0.34 - X * 0.07) / k) - 0.5) * sh.texture * 0.7 + (vnoise(X * 0.6 / k, Y * 0.6 / k) - 0.5) * sh.texture * 0.12;
+      }
+      if (sh.ao > 0) {
+        let occ = 0, tot = 0;
+        for (let dy = -rA; dy <= rA; dy++) for (let dx = -rA; dx <= rA; dx++) {
+          if (!dx && !dy) continue;
+          const xx = x + dx, yy = y + dy;
+          if (!inside(xx, yy)) continue;
+          tot++;
+          const j = yy * W + xx;
+          if (hasSolid(j) && solid.z[j] < solid.z[i] - zGap * 1.2) occ++;
+        }
+        if (tot) v -= sh.ao * (occ / tot) * 0.75;
+      }
+      vArr[i] = v;
+    }
+  }
+  /** Tono (con tramado en las transiciones) de un valor de luz. */
+  const toneOf = (v: number, x: number, y: number) => {
+    const q = Math.max(0, Math.min(1, v)) * (N - 1);
+    let b = Math.floor(q);
+    const f = q - b;
+    if (sh && sh.dither !== "ninguno" && sh.ditherWidth > 0) {
+      const f2 = Math.max(0, Math.min(1, (f - 0.5) / Math.max(0.02, sh.ditherWidth) + 0.5));
+      if (f2 > ditherAt(sh.dither, ox + x, oy + y)) b++;
+    } else if (f >= 0.5) b++;
+    return Math.max(0, Math.min(N - 1, b));
+  };
+  /** Contorno exterior según el modo del shader (null = sin contorno). */
+  const outlineAt = (x: number, y: number): RGB | null => {
+    if (!sh) return OUT;
+    if (sh.outline === "ninguno") return null;
+    if (sh.outline === "negro") return OUT;
+    let best = -1, bz = Infinity;
+    for (const [dx, dy] of NB) {
+      const xx = x + dx, yy = y + dy;
+      if (!inside(xx, yy)) continue;
+      const j = yy * W + xx;
+      if (hasSolid(j) && !isLight(j) && solid.z[j] < bz) { bz = solid.z[j]; best = j; }
+    }
+    if (best < 0) return OUT;
+    const b = bandsOf(solid.pal[best]);
+    if (sh.outline === "suave") return b.bands[0];
+    // Contorno selectivo: oscuro del color del objeto, algo más claro en el lado iluminado.
+    return litArr![best] > 0.35 ? b.bands[0] : b.deep;
+  };
+  /** Color del shader para un píxel opaco. */
+  const fancySurface = (x: number, y: number, i: number): RGB => {
+    const sh2 = sh!;
+    const b = bandsOf(solid.pal[i]);
+    let c = b.bands[toneOf(vArr![i], x, y)];
+    const nx = solid.n[i * 3], ny = solid.n[i * 3 + 1], nz = solid.n[i * 3 + 2];
+    const spec = Math.max(0, nx * H.x + ny * H.y + nz * H.z);
+    const mat = solid.mat[i];
+    if (mat === 2 && Math.pow(spec, 40) > 0.45) c = b.hl;
+    else if (mat === 1 && Math.pow(spec, 24) > 0.55 - 0.3 * (sh2.highlight - 0.5)) c = b.hl;
+    else if (mat === 0 && sh2.highlight > 0.45 && !solid.far[i] && Math.pow(spec, 30) > 1 - (sh2.highlight - 0.45) * 0.7) c = b.hl;
+    // Luz de borde: en el contorno de la figura, en el lado contrario a la luz.
+    if (sh2.rim > 0 && NB.some(([dx, dy]) => !filled(x + dx, y + dy)) && nx * L.x + ny * L.y < -0.12) c = mix(c, b.rim, Math.min(1, sh2.rim) * 0.85);
+    return c;
+  };
+  const shadowAt = (x: number, y: number) => {
+    if (!shadowE) return false;
+    const X = ox + x + 0.5, Y = oy + y + 0.5;
+    return ((X - shadowE.cx) / shadowE.rx) ** 2 + ((Y - shadowE.cy) / shadowE.ry) ** 2 <= 1;
+  };
+
   const innerEdge = (layer: Layer, x: number, y: number, other?: Layer) => {
     const i = y * W + x;
     for (const [dx, dy] of NB) {
@@ -584,12 +828,13 @@ export function renderSprite(o: RenderOptions, clip?: Clip): SpriteImage {
       if (!filled(x, y)) {
         // Junto a lo que brilla no hay contorno oscuro: hay halo.
         const touchesDark = NB.some(([dx, dy]) => filled(x + dx, y + dy) && !isLight((y + dy) * W + x + dx));
-        if (o.style !== "silueta" && touchesDark) c = OUT;
+        if (o.style !== "silueta" && touchesDark) c = outlineAt(x, y);
         else if (emitters.length) {
           const g = glowAt(x, y);
           if (g) { c = mix(g, [255, 255, 255], 0.15); alpha = 150; }
         }
-        if (!c && o.style !== "silueta" && NB.some(([dx, dy]) => filled(x + dx, y + dy))) c = OUT;
+        if (!c && o.style !== "silueta" && NB.some(([dx, dy]) => filled(x + dx, y + dy))) c = outlineAt(x, y);
+        if (!c && shadowAt(x, y)) { c = sh ? mix(bandsOf(0).deep, [8, 6, 16], 0.6) : [14, 12, 22]; alpha = 105; }
       } else {
         if (hasSolid(i) && isLight(i)) {
           // Material Luz: no le afecta la luz de la escena; núcleo casi blanco y borde de su color.
@@ -597,9 +842,9 @@ export function renderSprite(o: RenderOptions, clip?: Clip): SpriteImage {
           const core = -solid.n[i * 3 + 2] > 0.6;
           c = o.style === "lineart" ? ramp[3] : core ? mix(ramp[3], [255, 255, 255], 0.7) : mix(ramp[3], ramp[4], 0.3);
         } else if (hasSolid(i)) {
-          if (o.style !== "silueta" && innerEdge(solid, x, y)) c = OUT;
+          if (o.style !== "silueta" && (!sh || sh.inner) && innerEdge(solid, x, y)) c = sh && sh.outline !== "negro" ? bandsOf(solid.pal[i]).deep : OUT;
           else if (o.style !== "lineart") {
-            c = surface(solid, i);
+            c = sh ? fancySurface(x, y, i) : surface(solid, i);
             // Iluminación de las fuentes de luz cercanas (solo con sombreado), en dos niveles de pixel art.
             const L2 = shaded ? received(i, ox + x + 0.5, oy + y + 0.5) : null;
             if (L2) {
@@ -627,6 +872,33 @@ export function renderSprite(o: RenderOptions, clip?: Clip): SpriteImage {
         const p = i * 4;
         data[p] = c[0]; data[p + 1] = c[1]; data[p + 2] = c[2]; data[p + 3] = alpha;
       }
+    }
+  }
+  // Paleta limitada: cada color pasa al más parecido de la paleta (o, en Game Boy y 1 bit, al de luminosidad
+  // más parecida, conservando el orden de oscuro a claro).
+  if (sh && sh.limit !== "libre") {
+    const lp = LIMIT_PALETTES[sh.limit], cols = lp.colors.map(hexToRgb);
+    const sorted = [...cols].sort((a, b) => luma(a) - luma(b));
+    const labs = cols.map(oklab);
+    const cache = new Map<number, RGB>();
+    for (let p = 0; p < data.length; p += 4) {
+      if (!data[p + 3]) continue;
+      const key = (data[p] << 16) | (data[p + 1] << 8) | data[p + 2];
+      let q = cache.get(key);
+      if (!q) {
+        const c: RGB = [data[p], data[p + 1], data[p + 2]];
+        if (lp.byLuma) {
+          const l = luma(c) / 255;
+          q = sorted[Math.min(sorted.length - 1, Math.floor(Math.pow(l, 0.85) * sorted.length))];
+        } else {
+          // Más peso al color (a, b) que a la luminosidad: un verde oscuro sigue siendo verde, no gris.
+          const [L1, a1, b1] = oklab(c);
+          let bd = Infinity;
+          labs.forEach(([L2, a2, b2], k) => { const d = (L1 - L2) ** 2 + 2.2 * ((a1 - a2) ** 2 + (b1 - b2) ** 2); if (d < bd) { bd = d; q = cols[k]; } });
+        }
+        cache.set(key, q!);
+      }
+      data[p] = q![0]; data[p + 1] = q![1]; data[p + 2] = q![2];
     }
   }
   return { img, x: ox, y: oy };
