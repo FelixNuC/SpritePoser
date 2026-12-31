@@ -6,7 +6,7 @@ import {
   BONES, apply, defaultCamera, projectPoint,
   type BodySettings, type Camera, type PartGroup, type Pose, type PresetId, type Vec3, solve, worldToView,
 } from "./model";
-import { ITEM_BY_ID, buildEquipment, type ItemId, type Outfit } from "./equipment";
+import { ITEM_BY_ID, buildEquipment, buildEquipmentTris, type ItemId, type Outfit } from "./equipment";
 import { clothPositions, isCloth, rigFor } from "./cloth";
 import { handPrims, solveHand, type HandPose, type HandSettings } from "./hand";
 import { PROP_BY_ID, PUDDLE_THICK, buildProp, liquidUp, liquidWaves, propScale, type PropAnim, type PropId, type PropSettings, type Spill } from "./props";
@@ -262,7 +262,9 @@ function buildShapes(o: RenderOptions, mats: Materials, palOf: (color: string | 
 
   // Equipo: cada objeto (y cada zona suya) es un grupo propio, para que tenga contorno sobre el cuerpo.
   const shaded = o.style === "sombreado";
-  for (const p of buildEquipment(sk, o.outfit)) {
+  // La vertical del mundo vista desde la cámara: batería y teclado se apoyan en el suelo.
+  const worldUp = worldToView(o.camera ?? defaultCamera(), { x: 0, y: -1, z: 0 });
+  for (const p of buildEquipment(sk, o.outfit, worldUp)) {
     let k = 1, bz = 1;
     if (p.ell) ({ k, bz } = ellipse(p.a, p.b, p.ell.lat, p.ell.fwd, p.ell.depth));
     shapes.push({
@@ -272,8 +274,11 @@ function buildShapes(o: RenderOptions, mats: Materials, palOf: (color: string | 
     });
   }
 
-  // Telas: se simulan en el mundo (sin cámara) y se proyectan.
   const tris: Tri[] = [];
+  for (const t of buildEquipmentTris(sk, o.outfit, worldUp)) {
+    tris.push({ p: t.p, n: t.n, group: t.group, mat: shaded || t.mat === "luz" ? MAT_IDS[t.mat] : 0, pal: palOf(t.color) });
+  }
+  // Telas: se simulan en el mundo (sin cámara) y se proyectan.
   const clothItems = (o.outfit?.items ?? []).filter(isCloth);
   if (clothItems.length) {
     const skW = solve(o.pose, o.preset, o.body, o.resolution);

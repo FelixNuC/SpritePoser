@@ -5,6 +5,7 @@
 
 import { BONE_BY_ID, apply, type BoneId, type Skeleton, type Vec3 } from "./model";
 import type { MaterialId } from "./render";
+import { buildInstrument, isInstrument, type InstrumentId } from "./instruments";
 
 export type ItemId =
   | "gorra" | "sombrero" | "casco" | "cinta"
@@ -14,10 +15,11 @@ export type ItemId =
   | "capa" | "mochila"
   | "cartuchera" | "bolso" | "gafas" | "bufanda" | "reloj" | "guantes" | "cinturon"
   | "katana" | "pistola" | "rifle" | "bate" | "mandoble" | "sable"
-  | "llave" | "martillo" | "destornillador" | "linterna" | "hacha";
+  | "llave" | "martillo" | "destornillador" | "linterna" | "hacha"
+  | InstrumentId;
 
 /** Hueco que ocupa cada objeto: en un mismo hueco solo cabe uno (salvo accesorios). */
-export type Slot = "cabeza" | "torso" | "piernas" | "pies" | "espalda" | "accesorio" | "arma" | "herramienta";
+export type Slot = "cabeza" | "torso" | "piernas" | "pies" | "espalda" | "accesorio" | "arma" | "herramienta" | "instrumento";
 
 export const SLOTS: { id: Slot; label: string }[] = [
   { id: "cabeza", label: "Cabeza" },
@@ -28,9 +30,10 @@ export const SLOTS: { id: Slot; label: string }[] = [
   { id: "accesorio", label: "Accesorios" },
   { id: "arma", label: "Armas" },
   { id: "herramienta", label: "Herramientas" },
+  { id: "instrumento", label: "Instrumentos" },
 ];
-/** Armas y herramientas van en la mano derecha: solo puede llevarse una de ellas. */
-const HAND_SLOTS: Slot[] = ["arma", "herramienta"];
+/** Armas, herramientas e instrumentos ocupan las manos: solo puede llevarse uno de ellos. */
+const HAND_SLOTS: Slot[] = ["arma", "herramienta", "instrumento"];
 
 /** color: el que el usuario puede cambiar; color2: detalles (cinturón, empuñadura…). */
 export const ITEMS: { id: ItemId; label: string; slot: Slot; color: string; color2?: string }[] = [
@@ -77,6 +80,19 @@ export const ITEMS: { id: ItemId; label: string; slot: Slot; color: string; colo
   { id: "destornillador", label: "Destornillador", slot: "herramienta", color: "#e2b714", color2: "#1f1f24" },
   { id: "linterna", label: "Linterna", slot: "herramienta", color: "#fff1b8", color2: "#2c2f36" },
   { id: "hacha", label: "Hacha", slot: "herramienta", color: "#9a6a3a" },
+  { id: "guitarra", label: "Guitarra acústica", slot: "instrumento", color: "#c8843f", color2: "#5a3418" },
+  { id: "guitarra_electrica", label: "Guitarra eléctrica", slot: "instrumento", color: "#c0262d", color2: "#f1f1f1" },
+  { id: "bajo", label: "Bajo", slot: "instrumento", color: "#2b4f9e", color2: "#1b1b1f" },
+  { id: "violin", label: "Violín", slot: "instrumento", color: "#9a4a1c", color2: "#1a1210" },
+  { id: "trompeta", label: "Trompeta", slot: "instrumento", color: "#e0b23a", color2: "#f2f2f2" },
+  { id: "saxofon", label: "Saxofón", slot: "instrumento", color: "#d9a933", color2: "#f2efe6" },
+  { id: "flauta", label: "Flauta travesera", slot: "instrumento", color: "#c9ced8", color2: "#8c939f" },
+  { id: "microfono", label: "Micrófono", slot: "instrumento", color: "#2b2b30", color2: "#c2c7d0" },
+  { id: "bateria", label: "Batería", slot: "instrumento", color: "#b8232f", color2: "#d9b44a" },
+  { id: "tambor", label: "Tambor", slot: "instrumento", color: "#e9e9ee", color2: "#b8232f" },
+  { id: "maracas", label: "Maracas", slot: "instrumento", color: "#e0582a", color2: "#f2c94c" },
+  { id: "pandereta", label: "Pandereta", slot: "instrumento", color: "#c8843f", color2: "#f3efe6" },
+  { id: "teclado", label: "Teclado", slot: "instrumento", color: "#1b1b22", color2: "#f2f2f2" },
 ];
 export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i])) as Record<ItemId, (typeof ITEMS)[number]>;
 
@@ -100,6 +116,8 @@ export const equippedWeapon = (o: Outfit | undefined): ItemId | null =>
   o?.items.find((i) => ITEM_BY_ID[i].slot === "arma") ?? null;
 export const equippedTool = (o: Outfit | undefined): ItemId | null =>
   o?.items.find((i) => ITEM_BY_ID[i].slot === "herramienta") ?? null;
+export const equippedInstrument = (o: Outfit | undefined): InstrumentId | null =>
+  (o?.items.find((i) => isInstrument(i)) as InstrumentId | undefined) ?? null;
 /** Lo que lleva en la mano derecha (arma o herramienta). */
 export const heldItem = (o: Outfit | undefined): ItemId | null => equippedWeapon(o) ?? equippedTool(o);
 
@@ -129,7 +147,10 @@ const comb = (p: Vec3, ...terms: [Vec3, number][]) => terms.reduce((acc, [v, k])
 
 const X: Vec3 = { x: 1, y: 0, z: 0 }, Y: Vec3 = { x: 0, y: 1, z: 0 }, Z: Vec3 = { x: 0, y: 0, z: 1 };
 
-export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[] {
+/**
+ * worldUp: la vertical del mundo vista desde la cámara (para los instrumentos que se apoyan en el suelo).
+ */
+export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined, worldUp?: Vec3): Prim[] {
   const out: Prim[] = [];
   if (!outfit?.items.length) return out;
   const U = sk.scale; // píxeles por unidad (≈ altura del maniquí)
@@ -522,7 +543,9 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
         break;
       }
       default:
-        weapon(item);
+        if (isInstrument(item)) {
+          for (const p of buildInstrument(sk, item, c1, c2, worldUp).prims) push({ a: p.a, b: p.b, r0: p.r0, r1: p.r1, color: p.color, mat: p.mat, sub: p.sub });
+        } else weapon(item);
     }
 
     /** Armas: en la mano derecha. Ejes de la mano: X = hacia los nudillos, -Z = lado del pulgar. */
@@ -631,6 +654,19 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
         }
       }
     }
+  });
+  return out;
+}
+
+/** Partes de los instrumentos hechas de triángulos (cuerpos, tambores, platillos, teclado). */
+export function buildEquipmentTris(sk: Skeleton, outfit: Outfit | undefined, worldUp?: Vec3) {
+  const out: { p: [Vec3, Vec3, Vec3]; n: [Vec3, Vec3, Vec3]; color: string | null; mat: MaterialId; group: number }[] = [];
+  outfit?.items.forEach((item, itemIdx) => {
+    if (!isInstrument(item)) return;
+    const def = ITEM_BY_ID[item];
+    const c1 = outfit.usePalette ? null : outfit.colors[item] ?? def.color;
+    const c2 = outfit.usePalette ? null : def.color2 ?? c1;
+    for (const t of buildInstrument(sk, item, c1, c2, worldUp).tris) out.push({ p: t.p, n: t.n, color: t.color, mat: t.mat, group: 16 + itemIdx * 8 + t.sub });
   });
   return out;
 }

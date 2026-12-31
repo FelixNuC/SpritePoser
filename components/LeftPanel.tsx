@@ -6,12 +6,12 @@ import {
   DEFAULT_LIGHT, MATERIALS, MATERIAL_PARTS, defaultEmission,
   type Emission, type MaterialId, type Materials, type Palette, type StyleId,
 } from "@/lib/mannequin/render";
-import { ITEMS, ITEM_BY_ID, SLOTS, equippedTool, equippedWeapon, toggleItem, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
+import { ITEMS, ITEM_BY_ID, SLOTS, equippedInstrument, equippedTool, equippedWeapon, toggleItem, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
 import { isCloth } from "@/lib/mannequin/cloth";
 import { HAND_POSES, type HandPoseId } from "@/lib/mannequin/hand";
 
 // Los grupos de un arma solo aparecen cuando esa arma está equipada.
-const POSE_GROUPS: { id: PoseCategory; label: string; weapon?: ItemId | "herramienta" }[] = [
+const POSE_GROUPS: { id: PoseCategory; label: string; weapon?: ItemId | "herramienta" | "instrumento" }[] = [
   { id: "basicas", label: "Básicas" },
   { id: "lucha", label: "Lucha" },
   { id: "pistola", label: "Pistola", weapon: "pistola" },
@@ -21,6 +21,7 @@ const POSE_GROUPS: { id: PoseCategory; label: string; weapon?: ItemId | "herrami
   { id: "mandoble", label: "Mandoble", weapon: "mandoble" },
   { id: "sable", label: "Espada láser", weapon: "sable" },
   { id: "herramienta", label: "Herramienta", weapon: "herramienta" }, // cualquier herramienta
+  { id: "instrumento", label: "Tocar", weapon: "instrumento" }, // las poses del instrumento que lleve
 ];
 
 type Props = {
@@ -50,7 +51,8 @@ export default function LeftPanel({
 }: Props) {
   const weapon = equippedWeapon(outfit);
   const tool = equippedTool(outfit);
-  const held = (w?: ItemId | "herramienta") => !w || w === weapon || (w === "herramienta" && !!tool);
+  const inst = equippedInstrument(outfit);
+  const held = (w?: ItemId | "herramienta" | "instrumento") => !w || w === weapon || (w === "herramienta" && !!tool) || (w === "instrumento" && !!inst);
   const shaded = style === "sombreado";
   const allSame = MATERIAL_PARTS.every((p) => materials[p.id] === materials.head) ? materials.head : null;
   const bodyGlows = MATERIAL_PARTS.some((p) => materials[p.id] === "luz");
@@ -74,7 +76,7 @@ export default function LeftPanel({
           <details key={g.id} className="pose-group" open={g.id === "basicas" || !!g.weapon}>
             <summary>{g.label}</summary>
             <div className="pose-grid">
-              {POSE_PRESETS.filter((p) => (p.cat ?? "basicas") === g.id).map((p) => (
+              {POSE_PRESETS.filter((p) => (p.cat ?? "basicas") === g.id && (!p.for || (!!inst && p.for.includes(inst)))).map((p) => (
                 <button key={p.id} className="btn" onClick={() => onPose(p.id)}>{p.label}</button>
               ))}
             </div>

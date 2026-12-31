@@ -628,11 +628,14 @@ export type PosePresetId =
   // Armas
   | "pistola_apuntar" | "pistola_dos" | "pistola_baja" | "pistola_alto" | "rifle_apuntar" | "rifle_guardia" | "katana_media" | "katana_alta" | "katana_corte" | "bate_listo" | "bate_hombro" | "mandoble_guardia" | "mandoble_hombro" | "mandoble_golpe"
   | "sable_guardia" | "sable_alta" | "sable_corte"
-  | "herramienta_alzar" | "herramienta_golpe" | "herramienta_trabajar" | "herramienta_frente";
+  | "herramienta_alzar" | "herramienta_golpe" | "herramienta_trabajar" | "herramienta_frente"
+  | "guitarra_tocar" | "guitarra_rock" | "violin_tocar" | "trompeta_tocar" | "flauta_tocar" | "saxofon_tocar" | "microfono_cantar"
+  | "bateria_tocar" | "tambor_tocar" | "maracas_tocar" | "pandereta_tocar" | "teclado_tocar";
 
-export type PoseCategory = "basicas" | "lucha" | "pistola" | "rifle" | "katana" | "bate" | "mandoble" | "sable" | "herramienta";
+export type PoseCategory = "basicas" | "lucha" | "pistola" | "rifle" | "katana" | "bate" | "mandoble" | "sable" | "herramienta" | "instrumento";
 
-export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory; spec: PoseSpec }[] = [
+/** `for`: instrumentos con los que tiene sentido la pose (las de la categoría "instrumento"). */
+export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory; for?: string[]; spec: PoseSpec }[] = [
   { id: "reposo", label: "Reposo", spec: {} },
   {
     id: "tpose", label: "Pose en T", spec: {
@@ -962,6 +965,93 @@ export const POSE_PRESETS: { id: PosePresetId; label: string; cat?: PoseCategory
       spine: { s: 4 }, chest: { t: -8 }, upperArmR: { s: 60, t: -61 }, forearmR: { w: 129, s: 16, t: -86 },
       handR: { w: 163, s: -50, t: -25 }, pelvis: { w: -88, t: -8 }, thighL: { w: 96, s: 10 }, shinL: { s: -8 },
       thighR: { w: 85, s: -6 }, shinR: { s: -6 },
+    },
+  },
+  // Instrumentos (las manos llegan al mástil, las teclas, la boquilla… de cada uno).
+  {
+    id: "guitarra_tocar", label: "Tocar", cat: "instrumento", for: ["guitarra", "guitarra_electrica", "bajo"], spec: {
+      neck: { s: 14 }, head: { s: 8 }, upperArmL: { w: 116, s: 13, t: -29 }, forearmL: { w: 212, s: 36, t: 33 },
+      handL: { w: -73, s: -50 }, upperArmR: { w: 83, s: 30, t: 14 }, forearmR: { w: 116, s: 48, t: 29 },
+      handR: { w: 196, s: -50 },
+    },
+  },
+  {
+    id: "guitarra_rock", label: "Rockero", cat: "instrumento", for: ["guitarra", "guitarra_electrica", "bajo"], spec: {
+      spine: { s: -10 }, chest: { s: -6 }, neck: { s: -6 }, head: { s: -14 }, upperArmL: { w: 117, s: 8, t: 22 },
+      forearmL: { w: 163, s: 92, t: -28 }, handL: { w: 238, s: -49 }, upperArmR: { w: 71, s: 17, t: -29 },
+      forearmR: { w: 113, s: 16, t: 11 }, handR: { w: 169, s: 1 }, thighL: { w: 100, s: 8 }, shinL: { w: 92, s: -8 },
+      footL: { w: 92 }, thighR: { w: 80, s: -6 }, shinR: { w: 88 }, footR: { w: 88 },
+    },
+  },
+  {
+    id: "violin_tocar", label: "Tocar", cat: "instrumento", for: ["violin"], spec: {
+      neck: { s: 10, t: -20 }, head: { w: -98, s: 6 }, upperArmL: { w: 121, s: 58, t: -42 },
+      forearmL: { w: 176, s: 6, t: 26 }, handL: { w: 206, s: -37 }, upperArmR: { w: 31, s: 39, t: 46 },
+      forearmR: { w: -87, s: 36, t: -73 }, handR: { w: -91, s: -25, t: -3 },
+    },
+  },
+  {
+    id: "trompeta_tocar", label: "Tocar", cat: "instrumento", for: ["trompeta"], spec: {
+      neck: { s: -4 }, upperArmL: { w: 111, s: 57, t: -17 }, forearmL: { w: 148, s: 99, t: -5 },
+      handL: { w: 170, s: -2 }, upperArmR: { w: -18, s: 83, t: 6 }, forearmR: { w: -93, s: 16, t: 4 },
+      handR: { w: 236, s: 15 },
+    },
+  },
+  {
+    id: "flauta_tocar", label: "Tocar", cat: "instrumento", for: ["flauta"], spec: {
+      neck: { t: -14 }, head: { w: -96, t: -8 }, upperArmL: { w: 62, s: 63, t: -42 },
+      forearmL: { w: -39, s: 52, t: -6 }, handL: { w: -46, s: -19 }, upperArmR: { w: 35, s: 52, t: -2 },
+      forearmR: { w: -6, s: 24, t: -9 }, handR: { w: -56, s: -24 },
+    },
+  },
+  {
+    id: "saxofon_tocar", label: "Tocar", cat: "instrumento", for: ["saxofon"], spec: {
+      neck: { s: 6 }, upperArmL: { w: 100, s: 33, t: -32 }, forearmL: { w: 9, s: 69, t: 20 },
+      handL: { w: -22, s: -40 }, upperArmR: { w: 65, s: 18, t: 90 }, forearmR: { w: -4, s: 37, t: -18 },
+      handR: { w: 76, s: 28 },
+    },
+  },
+  {
+    id: "microfono_cantar", label: "Cantar", cat: "instrumento", for: ["microfono"], spec: {
+      neck: { s: -6 }, head: { s: -6 }, upperArmL: { w: 108, s: 15, t: 3 }, forearmL: { w: 95, s: 1, t: 3 },
+      handL: { w: 144, s: -50 }, upperArmR: { w: 95, s: 37, t: 29 }, forearmR: { w: 18, s: 109, t: -66 },
+      handR: { w: -53, s: 14, t: -2 },
+    },
+  },
+  {
+    id: "bateria_tocar", label: "Tocar", cat: "instrumento", for: ["bateria"], spec: {
+      spine: { s: 6 }, neck: { s: 10 }, upperArmL: { w: 130, s: -18, t: 35 }, forearmL: { w: 170, s: 131, t: -59 },
+      handL: { w: 245, s: 10, t: -25 }, upperArmR: { w: 67, s: 126, t: 38 }, forearmR: { w: 16, s: 120, t: 45 },
+      handR: { w: 10, s: -15, t: 19 }, thighL: { w: 92, s: 88 }, shinL: { s: -88 }, thighR: { w: 88, s: 88 },
+      shinR: { s: -88 },
+    },
+  },
+  {
+    id: "tambor_tocar", label: "Tocar", cat: "instrumento", for: ["tambor"], spec: {
+      neck: { s: 16 }, head: { s: 10 }, upperArmL: { w: 138, s: -3, t: -54 }, forearmL: { w: -72, s: 53, t: -9 },
+      handL: { w: -59, s: -42, t: 8 }, upperArmR: { w: 52, s: -8, t: 80 }, forearmR: { w: -84, s: 25, t: -2 },
+      handR: { w: 265, s: -13, t: 22 },
+    },
+  },
+  {
+    id: "maracas_tocar", label: "Agitar", cat: "instrumento", for: ["maracas"], spec: {
+      upperArmL: { w: 134, s: 51, t: 73 }, forearmL: { w: 48, s: 18, t: -5 }, handL: { w: 123, s: 22, t: -25 },
+      upperArmR: { w: 51, s: 40, t: -38 }, forearmR: { w: 137, s: 51, t: 6 }, handR: { w: 116, s: 1, t: 25 },
+      thighL: { w: 98 }, thighR: { w: 82 },
+    },
+  },
+  {
+    id: "pandereta_tocar", label: "Tocar", cat: "instrumento", for: ["pandereta"], spec: {
+      neck: { s: -4, t: -10 }, upperArmL: { w: 179, s: 23, t: 42 }, forearmL: { w: 202, s: 117, t: 61 },
+      handL: { w: 241, s: -50 }, upperArmR: { w: 67, s: 65, t: 56 }, forearmR: { w: -28, s: 64, t: 12 },
+      handR: { w: -53, s: 10 },
+    },
+  },
+  {
+    id: "teclado_tocar", label: "Tocar", cat: "instrumento", for: ["teclado"], spec: {
+      spine: { s: 6 }, neck: { s: 20 }, head: { s: 12 }, upperArmL: { w: 120, s: 11, t: -21 },
+      forearmL: { w: -8, s: 80, t: -26 }, handL: { w: 67, s: 30 }, upperArmR: { w: 63, s: 10, t: 24 },
+      forearmR: { w: 27, s: 96, t: 28 }, handR: { w: 100, s: -50 },
     },
   },
 ];

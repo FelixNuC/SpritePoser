@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BONES, BONE_BY_ID, PRESETS, SIZE_GROUPS,
+  BONES, BONE_BY_ID, POSE_PRESETS, PRESETS, SIZE_GROUPS,
   type BodySettings, type BoneId, type Camera, type Orientation, type Pose, type PosePresetId, type PresetId, type Vec3,
   clampPose, defaultBody, defaultCamera, defaultPose, facingSide, feetBottom, jointLimits, legLengthPx, mirrorPose as mirror, normAngle,
   presetAngles, projectPoint, rotateToward, solve, tumble, viewToWorld, worldToView,
@@ -31,7 +31,7 @@ const KINDS: { id: Kind; label: string }[] = [
 type Snap = { pose: Pose; hand: HandPose };
 import { DEFAULT_LIGHT, PALETTES, STYLES, defaultEmission, defaultMaterials, renderFrame, renderSprite, type StyleId } from "@/lib/mannequin/render";
 import LeftPanel from "@/components/LeftPanel";
-import { emptyOutfit, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
+import { emptyOutfit, equippedInstrument, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
 import { clothPositions, isCloth, rigFor, simStep, toLocal } from "@/lib/mannequin/cloth";
 
 const RESOLUTIONS = [16, 24, 32, 48, 64, 96, 128, 256];
@@ -119,6 +119,12 @@ export default function Editor({ username }: { username: string }) {
   const [clothPose, setClothPose] = useState<Pose | undefined>(undefined);
   const [physics, setPhysics] = useState(false); // simulación de la tela en marcha
   const setOutfit = (o: Outfit) => {
+    // Al ponerle un instrumento, adopta directamente su pose de tocar (la batería, sentado en el taburete…).
+    const inst = equippedInstrument(o);
+    if (kind === "humano" && inst && !outfit.items.includes(inst)) {
+      const play = POSE_PRESETS.find((p) => p.for?.includes(inst));
+      if (play) setTimeout(() => applyPosePreset(play.id), 0);
+    }
     setOutfitRaw(o);
     setCloth((c) => Object.fromEntries(Object.entries(c).filter(([k]) => o.items.includes(k as ItemId))));
   };
