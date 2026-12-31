@@ -6,7 +6,7 @@ import {
   DEFAULT_LIGHT, MATERIALS, MATERIAL_PARTS, defaultEmission,
   type Emission, type MaterialId, type Materials, type Palette, type StyleId,
 } from "@/lib/mannequin/render";
-import { ITEMS, ITEM_BY_ID, OUTFITS, SLOTS, applyOutfit, equippedTool, equippedWeapon, toggleItem, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
+import { ITEMS, ITEM_BY_ID, SLOTS, equippedTool, equippedWeapon, toggleItem, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
 import { isCloth } from "@/lib/mannequin/cloth";
 import { HAND_POSES, type HandPoseId } from "@/lib/mannequin/hand";
 
@@ -86,15 +86,6 @@ export default function LeftPanel({
       {human && (
       <section>
         <h3>Equipo</h3>
-        <details className="pose-group">
-          <summary>Atuendos</summary>
-          <div className="pose-grid">
-            {OUTFITS.map((o) => (
-              <button key={o.id} className="btn" title={o.items.map((i) => ITEM_BY_ID[i].label).join(", ")}
-                onClick={() => onOutfit(applyOutfit(outfit, o.id))}>{o.label}</button>
-            ))}
-          </div>
-        </details>
         {SLOTS.map((slot) => (
           <details key={slot.id} className="pose-group">
             <summary>
@@ -129,7 +120,7 @@ export default function LeftPanel({
             {outfit.items.some(isCloth) && (
               <>
                 <p className="muted small">
-                  {physics ? "Física activa…" : "Mantén el botón derecho y arrastra el maniquí para mover la tela; al soltar, se queda así."}
+                  {physics ? "Física activa…" : "La ropa de tela se mueve al arrastrar o girar el maniquí; al soltar, se queda así."}
                 </p>
                 {clothFixed && <button className="btn wide" onClick={onResetCloth}>Dejar caer la tela</button>}
               </>

@@ -103,24 +103,6 @@ export const equippedTool = (o: Outfit | undefined): ItemId | null =>
 /** Lo que lleva en la mano derecha (arma o herramienta). */
 export const heldItem = (o: Outfit | undefined): ItemId | null => equippedWeapon(o) ?? equippedTool(o);
 
-/** Atuendos completos: sustituyen todo lo que lleve puesto. */
-export const OUTFITS: { id: string; label: string; items: ItemId[] }[] = [
-  { id: "obrero", label: "Obrero", items: ["casco", "camiseta", "peto", "botas", "guantes", "cinturon", "llave"] },
-  { id: "carpintero", label: "Carpintero", items: ["gorra", "camiseta", "vaqueros", "botas", "cinturon", "martillo"] },
-  { id: "ejecutivo", label: "Ejecutivo", items: ["traje", "pantalon", "zapatos", "reloj", "gafas"] },
-  { id: "deportista", label: "Deportista", items: ["cinta", "camiseta", "pantalon_corto", "zapatillas", "reloj"] },
-  { id: "urbano", label: "Urbano", items: ["gorra", "sudadera", "baggy", "zapatillas", "mochila"] },
-  { id: "vaquero", label: "Vaquero", items: ["sombrero", "chaleco", "vaqueros", "botas", "bufanda", "cartuchera", "pistola"] },
-  { id: "explorador", label: "Explorador", items: ["sombrero", "gabardina", "vaqueros", "botas", "mochila", "linterna"] },
-  { id: "lenador", label: "Leñador", items: ["gorra", "chaqueta", "vaqueros", "botas", "guantes", "hacha"] },
-  { id: "invierno", label: "Invierno", items: ["sudadera", "vaqueros", "botas", "bufanda", "guantes"] },
-  { id: "verano", label: "Verano", items: ["sombrero", "camiseta", "falda", "zapatillas", "gafas", "bolso"] },
-  { id: "samurai", label: "Samurái", items: ["tunica", "baggy", "zapatos", "katana"] },
-  { id: "caballero", label: "Caballero", items: ["armadura", "capa", "botas", "mandoble"] },
-];
-/** Pone un atuendo completo (respetando los colores elegidos antes). */
-export const applyOutfit = (o: Outfit, id: string): Outfit => ({ ...o, items: [...(OUTFITS.find((x) => x.id === id)?.items ?? [])] });
-
 /** Primitiva del equipo, en espacio de pantalla (píxeles del sprite). */
 export type Prim = {
   a: Vec3; b: Vec3; r0: number; r1: number;
@@ -253,21 +235,16 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
         break;
       }
       case "gabardina":
-        // El cuerpo de la gabardina es tela (cloth.ts); aquí solo mangas y cuello alzado.
+        // El cuerpo y las mangas de la gabardina son tela (cloth.ts); aquí solo el cuello alzado.
         shell("neck", 0, 0.5, 1.55, { sub: 5 });
-        sleeves(1, 0.9, 1.3, 1.42);
         break;
       case "tunica":
-        // Cuerpo de tela (cloth.ts); mangas cortas y cinturón por encima.
-        sleeves(0.45, 0, 1.32, 1);
+        // Cuerpo y mangas de tela (cloth.ts); cinturón por encima.
         band("spine", 0.36, 1.26, 0.014, { color: c2, sub: 5 });
         break;
       case "chaqueta":
-        // El tronco empieza alto: el extremo redondeado de la cápsula termina a la altura de la cadera.
-        torso(1.13, 0.5);
+        // Cuerpo y mangas de tela (cloth.ts); aquí el cuello.
         shell("neck", 0, 0.3, 1.35);
-        sleeves(1, 0.88, 1.25, 1.32);
-        band("spine", 0.2, 1.12, 0.016);
         break;
       case "chaleco":
         shell("spine", 0.55, 1, 1.1);
@@ -319,29 +296,10 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
         break;
       }
       case "baggy": {
-        // Pantalón de artes marciales: muy holgado en muslo y rodilla, con pliegues que se amontonan
-        // hacia el tobillo, recogido con una banda. Cada pliegue alterna subgrupo para que se marque su borde.
-        shell("spine", 0, 0.24, 1.3);
-        shellVolumes(["glutes"], 1.26);
+        // Pantalón de artes marciales: muy holgado en muslo y rodilla, recogido en el tobillo.
+        // Perneras de tela muy holgadas (cloth.ts), recogidas en el tobillo con una banda.
         for (const s of ["L", "R"] as const) {
-          const th = `thigh${s}` as BoneId, sh = `shin${s}` as BoneId;
-          const sb = s === "L" ? 3 : 4, alt = s === "L" ? 6 : 7;
-          const zig = s === "L" ? -1 : 1;
-          // Muslo: dos bolsas (cadera y por encima de la rodilla) ligeramente desplazadas.
-          const t1 = [[-0.04, 0.45, 1.55, 1.7, 0.0], [0.42, 0.98, 1.72, 1.85, 0.12]] as const;
-          t1.forEach(([a0, a1, m0, m1, off], i) => {
-            const a = P(th, a0, off * zig, 0), b = P(th, a1, -off * zig, 0.08);
-            push({ a, b, r0: rAt(th, a0) * m0 + pad, r1: rAt(th, a1) * m1 + pad, sub: i % 2 ? alt : sb, far: isFar(a, b) });
-          });
-          // Espinilla: pliegues que se van estrechando y apretando hacia el tobillo.
-          const folds = [
-            [0.0, 0.26, 2.1, 1.95, 0.1], [0.24, 0.46, 2.0, 1.9, -0.14], [0.44, 0.62, 1.95, 1.75, 0.12],
-            [0.6, 0.73, 1.8, 1.6, -0.1], [0.71, 0.8, 1.65, 1.45, 0.08], [0.78, 0.86, 1.5, 1.3, -0.06],
-          ] as const;
-          folds.forEach(([a0, a1, m0, m1, off], i) => {
-            const a = P(sh, a0, off * zig, 0.05), b = P(sh, a1, -off * zig * 0.5, 0.05);
-            push({ a, b, r0: B(sh).r0 * m0 + pad, r1: B(sh).r0 * m1 * (1 - a1 * 0.25) + pad, sub: i % 2 ? alt : sb, far: isFar(a, b) });
-          });
+          const sh = `shin${s}` as BoneId, sb = s === "L" ? 3 : 4;
           band(sh, 0.9, 1.25, 0.014, { color: c2, sub: sb }); // banda del tobillo
         }
         band("spine", 0.36, 1.32, 0.018, { color: c2, sub: 5 }); // fajín
@@ -441,29 +399,22 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
       }
       // ---------- Torso ----------
       case "camiseta":
-        torso(1.1, 0.3);
-        sleeves(0.42, 0, 1.26, 1);
-        band("spine", 0.3, 1.1, 0.008);
+        // Toda de tela (cloth.ts).
         break;
       case "sudadera": {
-        torso(1.18, 0.12);
-        sleeves(1, 0.9, 1.32, 1.44);
-        band("spine", 0.14, 1.18, 0.014, { sub: 6 });
-        for (const s of ["L", "R"] as const) band(`forearm${s}`, 0.9, 1.44, 0.012, { sub: s === "L" ? 1 : 2 });
+        // Cuerpo y mangas de tela (cloth.ts); puños, capucha, cordones y bolsillo.
+        for (const s of ["L", "R"] as const) band(`forearm${s}`, 0.9, 1.4, 0.012, { sub: s === "L" ? 1 : 2 });
         // Capucha recogida a la espalda, cordones y bolsillo canguro delante.
         const d = depthOf("chest"), ds = depthOf("spine");
-        push({ a: P("chest", 0.98, -0.6, -d * 0.95), b: P("chest", 0.98, 0.6, -d * 0.95), r0: rAt("chest", 1) * 0.42, r1: rAt("chest", 1) * 0.42, sub: 5 });
-        for (const s of [-1, 1]) push({ a: P("chest", 0.96, 0.2 * s, d * 1.2), b: P("chest", 0.72, 0.22 * s, d * 1.26), r0: U * 0.005 + 0.2, r1: U * 0.005 + 0.2, color: c2, sub: 5 });
-        push({ a: P("spine", 0.42, -0.5, ds * 1.24), b: P("spine", 0.42, 0.5, ds * 1.24), r0: rAt("spine", 0.42) * 0.3, r1: rAt("spine", 0.42) * 0.3, sub: 6,
+        push({ a: P("chest", 0.98, -0.6, -d * 1.15), b: P("chest", 0.98, 0.6, -d * 1.15), r0: rAt("chest", 1) * 0.42, r1: rAt("chest", 1) * 0.42, sub: 5 });
+        for (const s of [-1, 1]) push({ a: P("chest", 0.96, 0.2 * s, d * 1.42), b: P("chest", 0.72, 0.22 * s, d * 1.5), r0: U * 0.005 + 0.2, r1: U * 0.005 + 0.2, color: c2, sub: 5 });
+        push({ a: P("spine", 0.42, -0.5, ds * 1.5), b: P("spine", 0.42, 0.5, ds * 1.5), r0: rAt("spine", 0.42) * 0.3, r1: rAt("spine", 0.42) * 0.3, sub: 6,
           ell: { lat: axis("spine"), fwd: back("spine"), depth: 0.3 } });
         break;
       }
       case "traje": {
-        torso(1.13, 0.1);
-        sleeves(1, 0.93, 1.26, 1.32);
-        band("spine", 0.12, 1.13, 0.01);
-        // Camisa (cuello en V), corbata y botones.
-        const d = depthOf("chest") * 1.2;
+        // Chaqueta de tela (cloth.ts); por encima, camisa (cuello en V), corbata y botones.
+        const d = depthOf("chest") * 1.42;
         for (const s of [-1, 1]) push({ a: P("chest", 1.0, 0.36 * s, d * 0.92), b: P("chest", 0.58, 0.02 * s, d), r0: U * 0.009, r1: U * 0.006, color: "#f2f2f2", sub: 6 });
         push({ a: P("chest", 0.97, 0, d), b: P("chest", 0.92, 0, d), r0: U * 0.011, r1: U * 0.011, color: c2, sub: 7 });
         push({ a: P("chest", 0.92, 0, d * 1.02), b: P("chest", 0.42, 0, d * 1.06), r0: U * 0.008, r1: U * 0.012, color: c2, sub: 7 });
@@ -476,26 +427,22 @@ export function buildEquipment(sk: Skeleton, outfit: Outfit | undefined): Prim[]
       case "peto":
       case "pantalon_corto": {
         const short = item === "pantalon_corto";
-        shell("spine", 0, 0.26, 1.2);
-        shellVolumes(["glutes"], 1.1);
-        for (const s of ["L", "R"] as const) {
-          if (short) shell(`thigh${s}`, 0, 0.58, 1.32);
-          else { shell(`thigh${s}`, 0, 1, 1.13); shell(`shin${s}`, 0, 0.94, 1.2); }
-        }
+        // Cintura y perneras de tela (cloth.ts); aquí el trasero, la pretina y los detalles.
+        shellVolumes(["glutes"], 1.08);
         if (item !== "peto") {
-          band("spine", 0.3, 1.2, 0.012, { color: short ? c1 : c2, sub: 5 });
-          if (item === "vaqueros") { const q = P("spine", 0.3, 0, depthOf("spine") * 1.32); push({ a: q, b: q, r0: U * 0.011, r1: U * 0.011, color: "#c9a23a", mat: "metal", sub: 6 }); }
+          band("spine", 0.24, 1.12, 0.012, { color: short ? c1 : c2, sub: 5 });
+          if (item === "vaqueros") { const q = P("spine", 0.24, 0, depthOf("spine") * 1.22); push({ a: q, b: q, r0: U * 0.011, r1: U * 0.011, color: "#c9a23a", mat: "metal", sub: 6 }); }
         }
         if (item === "peto") {
           // Peto: pechera delante, tirantes por encima de los hombros y botones metálicos.
-          // Va por encima de camisetas y camisas (se separa algo más del cuerpo que ellas).
+          // Va por encima de camisetas y camisas, que cuelgan holgadas: se separa bastante más del cuerpo.
           const d = depthOf("chest");
-          shellVolumes(["bust"], 1.18);
-          push({ a: P("chest", 0.0, 0, d * 1.3), b: P("chest", 0.56, 0, d * 1.34), r0: rAt("chest", 0) * 0.62, r1: rAt("chest", 0.56) * 0.5, sub: 0,
+          shellVolumes(["bust"], 1.3);
+          push({ a: P("chest", 0.0, 0, d * 1.6), b: P("chest", 0.56, 0, d * 1.62), r0: rAt("chest", 0) * 0.62, r1: rAt("chest", 0.56) * 0.5, sub: 0,
             ell: { lat: lat("chest"), fwd: back("chest"), depth: 0.22 } });
-          shell("spine", 0.2, 0.75, 1.2);
+          shell("spine", 0.2, 0.75, 1.42);
           for (const s of [-1, 1]) {
-            const pts = [P("chest", 0.56, 0.42 * s, d * 1.34), P("chest", 1.06, 0.5 * s, 0.1), P("chest", 0.45, 0.3 * s, -d * 1.32)];
+            const pts = [P("chest", 0.56, 0.42 * s, d * 1.62), P("chest", 1.12, 0.5 * s, 0.1), P("chest", 0.45, 0.3 * s, -d * 1.5)];
             for (let i = 0; i < 2; i++) push({ a: pts[i], b: pts[i + 1], r0: U * 0.008 + 0.2, r1: U * 0.008 + 0.2, sub: 5 });
             push({ a: pts[0], b: pts[0], r0: U * 0.009, r1: U * 0.009, color: c2, mat: "metal", sub: 6 });
           }

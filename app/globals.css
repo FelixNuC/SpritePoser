@@ -138,3 +138,17 @@ select { padding: 5px 8px; }
 .equip-row span { flex: 1; }
 .equip-row input[type="color"] { width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
 .equip-row input[type="color"]:disabled { opacity: 0.35; cursor: default; }
+
+/* Barra de ayuda contextual: qué hará arrastrar desde donde está el cursor. */
+.stage-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px;
+  background: rgba(18,18,24,0.85); border: 1px solid var(--line); color: var(--text); font-size: 12px; white-space: nowrap;
+  pointer-events: none; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
+
+/* Ajustes finos plegados (deslizadores de orientación y cámara). */
+.fine { margin-top: 8px; }
+.fine > summary { cursor: pointer; user-select: none; list-style: none; font-size: 11px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.5px; padding: 6px 0; }
+.fine > summary::-webkit-details-marker { display: none; }
+.fine > summary::before { content: "▸"; display: inline-block; width: 14px; transition: transform 0.15s; }
+.fine[open] > summary::before { transform: rotate(90deg); }
+.fine > summary:hover { color: var(--text, #fff); }

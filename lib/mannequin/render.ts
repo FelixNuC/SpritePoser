@@ -285,29 +285,26 @@ function buildShapes(o: RenderOptions, mats: Materials, palOf: (color: string | 
       const itemIdx = o.outfit!.items.indexOf(item);
       const color = o.outfit!.usePalette ? null : o.outfit!.colors[item] ?? ITEM_BY_ID[item].color;
       const pal = palOf(color);
-      const { cols, rows, wrap } = rig;
       const V: Vec3[] = [];
       for (let i = 0; i < P.length; i += 3) V.push(projectPoint(cam, { x: P[i], y: P[i + 1], z: P[i + 2] }, o.resolution));
       const N: Vec3[] = V.map(() => ({ x: 0, y: 0, z: 0 }));
-      const faces: [number, number, number][] = [];
-      const id = (r: number, c: number) => r * cols + (c % cols);
-      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < (wrap ? cols : cols - 1); c++) {
-        faces.push([id(r, c), id(r, c + 1), id(r + 1, c)], [id(r, c + 1), id(r + 1, c + 1), id(r + 1, c)]);
+      // Cada pieza (cuerpo, mangas, perneras) es una malla; sus normales se suavizan dentro de la pieza.
+      const faces: [number, number, number, number, number][] = [];
+      for (const pt of rig.patches) {
+        const { cols, rows, wrap, start } = pt;
+        const id = (r: number, c: number) => start + r * cols + (c % cols);
+        for (let r = 0; r < rows - 1; r++) for (let c = 0; c < (wrap ? cols : cols - 1); c++) {
+          faces.push([id(r, c), id(r, c + 1), id(r + 1, c), pt.outward, pt.sub], [id(r, c + 1), id(r + 1, c + 1), id(r + 1, c), pt.outward, pt.sub]);
+        }
       }
-      for (const [a, b, c] of faces) {
+      for (const [a, b, c, w] of faces) {
         const e1 = { x: V[b].x - V[a].x, y: V[b].y - V[a].y, z: V[b].z - V[a].z };
         const e2 = { x: V[c].x - V[a].x, y: V[c].y - V[a].y, z: V[c].z - V[a].z };
-        const n = {
-          x: (e1.y * e2.z - e1.z * e2.y) * rig.outward,
-          y: (e1.z * e2.x - e1.x * e2.z) * rig.outward,
-          z: (e1.x * e2.y - e1.y * e2.x) * rig.outward,
-        };
+        const n = { x: (e1.y * e2.z - e1.z * e2.y) * w, y: (e1.z * e2.x - e1.x * e2.z) * w, z: (e1.x * e2.y - e1.y * e2.x) * w };
         for (const v of [a, b, c]) { N[v].x += n.x; N[v].y += n.y; N[v].z += n.z; }
       }
       for (const n of N) { const l = Math.hypot(n.x, n.y, n.z) || 1; n.x /= l; n.y /= l; n.z /= l; }
-      for (const [a, b, c] of faces) {
-        tris.push({ p: [V[a], V[b], V[c]], n: [N[a], N[b], N[c]], group: 16 + itemIdx * 8, mat: 0, pal });
-      }
+      for (const [a, b, c, , sb] of faces) tris.push({ p: [V[a], V[b], V[c]], n: [N[a], N[b], N[c]], group: 16 + itemIdx * 8 + sb, mat: 0, pal });
     }
   }
   return { shapes, tris, scale: sk.scale };

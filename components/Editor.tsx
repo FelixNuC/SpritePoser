@@ -35,12 +35,14 @@ import { emptyOutfit, type ItemId, type Outfit } from "@/lib/mannequin/equipment
 import { clothPositions, isCloth, rigFor, simStep, toLocal } from "@/lib/mannequin/cloth";
 
 const RESOLUTIONS = [16, 24, 32, 48, 64, 96, 128, 256];
-type Tool = "pose" | "move" | "rotate" | "pan";
-const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
-  { id: "pose", label: "Articular", key: "A", hint: "Arrastra una articulación para moverla · arrastra fuera de ellas para girar la cámara" },
-  { id: "move", label: "Mover", key: "M", hint: "Arrastra para mover el maniquí" },
-  { id: "rotate", label: "Rotar", key: "R", hint: "Arrastra para girar el maniquí (no la cámara; Shift: rotar en el plano). Objetos: horizontal ladea, vertical inclina, Shift gira sobre su eje" },
-  { id: "pan", label: "Vista", key: "H", hint: "Arrastra para encuadrar: lo que quede dentro del marco es lo que se exporta (Espacio, Alt o botón central: desplazar el lienzo)" },
+/** Vistas de cámara predefinidas (giro y elevación, en grados). */
+const CAMERA_VIEWS: { label: string; yaw: number; pitch: number; title: string }[] = [
+  { label: "Frente", yaw: 0, pitch: 0, title: "De frente, a la altura de los ojos" },
+  { label: "3/4", yaw: 45, pitch: 0, title: "Tres cuartos" },
+  { label: "Perfil", yaw: 90, pitch: 0, title: "De lado" },
+  { label: "Espalda", yaw: 180, pitch: 0, title: "Desde detrás" },
+  { label: "Picado", yaw: 0, pitch: 30, title: "Desde arriba, inclinada (vista típica de juegos)" },
+  { label: "Cenital", yaw: 0, pitch: 90, title: "Desde arriba del todo" },
 ];
 
 // Hueso inferior -> hueso superior de cada cadena IK.
@@ -81,7 +83,7 @@ type Drag =
       rawYaw: number; committed: boolean; fx?: boolean;
     }
   | { kind: "pan"; sx: number; sy: number; ox: number; oy: number }
-  | { kind: "frame"; sx: number; sy: number; t0: { x: number; y: number; z: number } }
+  | { kind: "frame"; sx: number; sy: number; t0: { x: number; y: number; z: number }; px: number; py: number }
   | { kind: "hbone"; id: HandBoneId }
   | { kind: "hjoy"; sx: number; sy: number; angle: number; swing: number; twist: number };
 
@@ -100,7 +102,8 @@ export default function Editor({ username }: { username: string }) {
   const body = bodies[preset];
   const [pose, setPose] = useState<Pose>(() => defaultPose("hombre", defaultBody("hombre"), 64));
   const [selected, setSelected] = useState<BoneId | null>(null);
-  const [tool, setTool] = useState<Tool>("pose");
+  // Física (tela, líquido, llama…) mientras se mueve o gira el modelo; al soltar se queda congelada.
+  const [physOnMove, setPhysOnMove] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
   const [showJoints, setShowJoints] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
@@ -258,14 +261,14 @@ export default function Editor({ username }: { username: string }) {
     ctx.rect(0, 0, w, h);
     ctx.rect(panX, panY, ext, ext);
     ctx.fill("evenodd");
-    // Marco de exportación
-    ctx.strokeStyle = "rgba(255,204,0,0.7)";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(panX - 0.5, panY - 0.5, ext + 1, ext + 1);
+    // Marco de exportación (su borde se arrastra para encuadrar)
+    ctx.strokeStyle = "rgba(255,204,0,0.8)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(panX - 1, panY - 1, ext + 2, ext + 2);
     ctx.font = "11px system-ui, sans-serif";
-    ctx.fillStyle = "rgba(255,204,0,0.85)";
+    ctx.fillStyle = "rgba(255,204,0,0.9)";
     ctx.textBaseline = "bottom";
-    ctx.fillText(`${resolution} × ${resolution}`, panX, panY - 4);
+    ctx.fillText(`${resolution} × ${resolution} · arrastra el borde para encuadrar`, panX, panY - 5);
 
     const square = (x: number, y: number) => {
       const r = toScreen(x, y);
@@ -733,105 +736,121 @@ export default function Editor({ username }: { username: string }) {
 
   const startDrag = (d: Drag) => { dragRef.current = d; setDragging(d.kind); };
 
+  /** ¿Hay modelo (un píxel pintado del sprite) bajo el cursor? Con algo de margen para acertar a zoom bajo. */
+  const hitModel = (sx: number, sy: number) => {
+    if (!sprite) return false;
+    const m = toSprite(sx, sy), { img } = sprite;
+    const r = Math.max(0, Math.ceil(3 / view.zoom));
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const ix = Math.floor(m.x - sprite.x) + dx, iy = Math.floor(m.y - sprite.y) + dy;
+      if (ix < 0 || iy < 0 || ix >= img.width || iy >= img.height) continue;
+      if (img.data[(iy * img.width + ix) * 4 + 3] > 0) return true;
+    }
+    return false;
+  };
+  /** ¿Cursor sobre el borde del marco de exportación? (para encuadrar) */
+  const hitFrame = (sx: number, sy: number) => {
+    const ext = resolution * view.zoom, x0 = view.panX, y0 = view.panY, M = 7;
+    const inX = sx > x0 - M && sx < x0 + ext + M, inY = sy > y0 - M && sy < y0 + ext + M;
+    return inX && inY && (Math.abs(sx - x0) < M || Math.abs(sx - x0 - ext) < M || Math.abs(sy - y0) < M || Math.abs(sy - y0 - ext) < M);
+  };
+  /** Articulación (o control) bajo el cursor, según el modelo. */
+  const hitHandleAt = (sx: number, sy: number): string | null =>
+    kind === "mano" ? hitHand(sx, sy) : kind === "objeto" ? (hitPropRoot(sx, sy) ? "root" : null) : hitJoint(sx, sy);
+
+  /** Qué hará arrastrar desde aquí con el botón izquierdo (y texto de ayuda para la barra inferior). */
+  type Intent = "pan" | "joint" | "move" | "frame" | "orbit";
+  const intentAt = (sx: number, sy: number, alt = false): Intent => {
+    if (alt || spaceRef.current) return "pan";
+    const h = hitHandleAt(sx, sy);
+    if (h === "root") return "move";
+    if (h) return "joint";
+    if (hitModel(sx, sy)) return "move";
+    if (hitFrame(sx, sy)) return "frame";
+    return "orbit";
+  };
+  const modelName = kind === "mano" ? "la mano" : kind === "objeto" ? "el objeto" : "el maniquí";
+  const INTENT_HINT: Record<Intent, string> = {
+    pan: "Arrastra para desplazar el lienzo",
+    joint: "Arrastra para mover la articulación",
+    move: `Arrastra para mover ${modelName} · Botón derecho: girarlo`,
+    frame: "Arrastra el marco para encuadrar (lo que quede dentro es lo que se exporta)",
+    orbit: `Arrastra para girar la cámara · Botón derecho: girar ${modelName}`,
+  };
+  const [hint, setHint] = useState<string>(INTENT_HINT.orbit);
+
+  /** Empieza la física (tela, líquido, efectos) mientras se mueve o gira el modelo; al soltar, se congela. */
+  const physicsOn = () => { if (physOnMove) { startPhysics(); startFx(); } };
+
   const onPointerDown = (e: React.PointerEvent) => {
     stopAnim();
     const { x, y } = local(e);
     (e.target as Element).setPointerCapture(e.pointerId);
+    if (dragRef.current) return; // ya hay un arrastre con otro botón
     const orbit = (target: Target): Drag => ({
       kind: "rotate", target, lx: x, ly: y, lt: performance.now(), vYaw: 0, vPitch: 0, rawYaw: orientOf(target).yaw, committed: false,
     });
 
-    // Botón derecho: mover el maniquí con la física de la tela activa (al soltar, la tela se queda así).
-    // Si ya se estaba girando con el izquierdo, el giro sigue con la física activa.
+    // Botón central: desplazar el lienzo.
+    if (e.button === 1) { startDrag({ kind: "pan", sx: x, sy: y, ox: view.panX, oy: view.panY }); return; }
+    // Botón derecho: girar el modelo (en cualquier sitio), con la física activa.
     if (e.button === 2) {
-      startPhysics();
-      startFx();
-      if (dragRef.current?.kind === "rotate") dragRef.current.fx = true;
-      if (!dragRef.current) {
-        commit();
-        startDrag({ kind: "move", sx: x, sy: y, ox: pose.x, oy: pose.y, oz: pose.z ?? 0 });
-      }
+      physicsOn();
+      startDrag({ ...orbit("pose"), fx: physOnMove } as Drag);
       return;
     }
-    // Desplazar el lienzo: botón central, Alt o Espacio.
-    if (e.button === 1 || e.altKey || spaceRef.current) {
-      startDrag({ kind: "pan", sx: x, sy: y, ox: view.panX, oy: view.panY });
-      return;
-    }
-    // Herramienta Vista: mover el encuadre (qué parte de la escena queda dentro del marco).
-    if (tool === "pan") {
-      startDrag({ kind: "frame", sx: x, sy: y, t0: frameTarget() });
-      return;
-    }
-    const moveDrag = (): Drag => ({ kind: "move", sx: x, sy: y, ox: pose.x, oy: pose.y, oz: pose.z ?? 0 });
-    if (tool === "pose" && kind === "mano") {
-      const hit = hitHand(x, y);
-      if (hit === "root") { commit(); startDrag(moveDrag()); }
-      else if (hit) {
-        commit();
-        setHandSel(hit);
-        startDrag(hit === "palm"
-          ? { kind: "hjoy", sx: x, sy: y, angle: handPose.angles.palm, swing: handPose.swing.palm, twist: handPose.twist.palm }
-          : { kind: "hbone", id: hit });
-      } else startDrag(orbit("camera"));
-    } else if (tool === "pose" && kind === "objeto") {
-      if (hitPropRoot(x, y)) { commit(); startDrag(moveDrag()); } else startDrag(orbit("camera"));
-    } else if (tool === "pose") {
-      const hit = hitJoint(x, y);
-      if (hit === "root") {
-        commit();
-        startDrag(moveDrag());
-      } else if (hit) {
-        commit();
-        setSelected(hit);
-        if (hit === "pelvis") {
-          startDrag({ kind: "pelvis", sx: x, sy: y, angle: pose.angles.pelvis, swing: pose.swing.pelvis, twist: pose.twist.pelvis });
-          return;
-        }
-        const joy = BONE_BY_ID[hit].joystick;
-        startDrag(joy
-          ? { kind: "joy", id: joy, sx: x, sy: y, angle: pose.angles[joy], swing: pose.swing[joy], twist: pose.twist[joy] }
-          : { kind: "bone", id: hit });
-      } else {
-        startDrag(orbit("camera"));
-      }
-    } else if (tool === "move") {
+    const it = intentAt(x, y, e.altKey);
+    if (it === "pan") { startDrag({ kind: "pan", sx: x, sy: y, ox: view.panX, oy: view.panY }); return; }
+    if (it === "frame") { startDrag({ kind: "frame", sx: x, sy: y, t0: frameTarget(), px: view.panX, py: view.panY }); return; }
+    if (it === "orbit") { startDrag(orbit("camera")); return; }
+    if (it === "move") {
       commit();
+      physicsOn();
       startDrag({ kind: "move", sx: x, sy: y, ox: pose.x, oy: pose.y, oz: pose.z ?? 0 });
-    } else if (tool === "rotate") {
-      startDrag(orbit("pose"));
+      return;
     }
+    // Articulación
+    commit();
+    if (kind === "mano") {
+      const hit = hitHand(x, y) as HandBoneId;
+      setHandSel(hit);
+      startDrag(hit === "palm"
+        ? { kind: "hjoy", sx: x, sy: y, angle: handPose.angles.palm, swing: handPose.swing.palm, twist: handPose.twist.palm }
+        : { kind: "hbone", id: hit });
+      return;
+    }
+    const hit = hitJoint(x, y) as BoneId;
+    setSelected(hit);
+    if (hit === "pelvis") {
+      startDrag({ kind: "pelvis", sx: x, sy: y, angle: pose.angles.pelvis, swing: pose.swing.pelvis, twist: pose.twist.pelvis });
+      return;
+    }
+    const joy = BONE_BY_ID[hit].joystick;
+    startDrag(joy
+      ? { kind: "joy", id: joy, sx: x, sy: y, angle: pose.angles[joy], swing: pose.swing[joy], twist: pose.twist[joy] }
+      : { kind: "bone", id: hit });
   };
 
-  const cursorFor = (x: number, y: number) => {
-    if (dragging === "pan" || dragging === "rotate") return "grabbing";
-    if (dragging) return "grabbing";
-    if (tool === "pan" || spaceRef.current) return "grab";
-    if (tool === "move") return "move";
-    if (tool === "pose") {
-      const hit = kind === "mano" ? hitHand(x, y) : kind === "objeto" ? (hitPropRoot(x, y) ? "root" : null) : hitJoint(x, y);
-      if (hit === "root") return "move";
-      if (hit) return "pointer";
-    }
-    return "grab";
-  };
+  const CURSOR: Record<Intent, string> = { pan: "grab", joint: "pointer", move: "move", frame: "move", orbit: "grab" };
 
   const onPointerMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
     const { x, y } = local(e);
-    canvasRef.current!.style.cursor = cursorFor(x, y);
-    // Botón derecho pulsado mientras se arrastra con el izquierdo: física activa solo mientras se mantenga.
-    if (e.buttons & 2) { startPhysics(); startFx(); } else { stopPhysics(); stopFx(); }
-    // Girando con el botón derecho: al soltarlo se congela todo y deja de girar (aunque siga pulsado el izquierdo).
-    if (d?.kind === "rotate" && d.fx && !(e.buttons & 2)) { dragRef.current = null; setDragging(null); return; }
-    if (!d) return;
-    if (d.kind === "rotate" && e.buttons & 2) d.fx = true;
+    if (!d) {
+      const it = intentAt(x, y, e.altKey);
+      canvasRef.current!.style.cursor = CURSOR[it];
+      if (INTENT_HINT[it] !== hint) setHint(INTENT_HINT[it]);
+      return;
+    }
+    canvasRef.current!.style.cursor = "grabbing";
     if (d.kind === "pan") {
       setView((v) => ({ ...v, panX: Math.round(d.ox + x - d.sx), panY: Math.round(d.oy + y - d.sy) }));
     } else if (d.kind === "frame") {
-      // Arrastrar a la derecha lleva la escena a la derecha dentro del marco: el punto de mira va al revés.
-      const w = viewToWorld(camera, { x: (x - d.sx) / view.zoom, y: (y - d.sy) / view.zoom, z: 0 });
-      setCamera((c) => ({ ...c, target: { x: d.t0.x - w.x, y: d.t0.y - w.y, z: d.t0.z - w.z } }));
+      // El marco se desplaza sobre la escena (que no se mueve en pantalla), en píxeles enteros del sprite.
+      const kx = Math.round((x - d.sx) / view.zoom), ky = Math.round((y - d.sy) / view.zoom);
+      const w = viewToWorld(camera, { x: kx, y: ky, z: 0 });
+      setCamera((c) => ({ ...c, target: { x: d.t0.x + w.x, y: d.t0.y + w.y, z: d.t0.z + w.z } }));
+      setView((v) => ({ ...v, panX: d.px + kx * v.zoom, panY: d.py + ky * v.zoom }));
     } else if (d.kind === "move") {
       // Se mueve en el plano de la pantalla: el desplazamiento se pasa a coordenadas del mundo.
       const w = viewToWorld(camera, { x: (x - d.sx) / view.zoom, y: (y - d.sy) / view.zoom, z: 0 });
@@ -857,7 +876,8 @@ export default function Editor({ username }: { username: string }) {
         }
       } else if (e.shiftKey) {
         // Rotación en el plano: el personaje gira sobre su pelvis; la cámara, sobre el centro del marco.
-        const c = d.target === "pose" ? toScreen(skeleton.root.x, skeleton.root.y) : toScreen(resolution / 2, resolution / 2);
+        const root = kind === "mano" ? handSk.root : skeleton.root;
+        const c = d.target === "pose" ? toScreen(root.x, root.y) : toScreen(resolution / 2, resolution / 2);
         const da = normAngle(Math.atan2(y - c.y, x - c.x) - Math.atan2(d.ly - c.y, d.lx - c.x));
         setOrient(d.target, (o) => ({ rotation: normAngle(o.rotation + da) }));
         d.vYaw = 0; d.vPitch = 0;
@@ -951,18 +971,20 @@ export default function Editor({ username }: { username: string }) {
     const d = dragRef.current;
     dragRef.current = null;
     setDragging(null);
-    // Inercia: si se suelta en movimiento, el giro continúa y frena suavemente. Si se giraba con el botón derecho
-    // (física activa), no: se queda congelado en ese instante, igual que al moverlo.
+    // Inercia: si se suelta en movimiento, el giro continúa y frena suavemente. Si el modelo se giraba con la física
+    // activa, no: se queda congelado en ese instante, igual que al moverlo.
     if (d?.kind === "rotate" && !d.fx && performance.now() - d.lt < 70 && Math.hypot(d.vYaw, d.vPitch) > 0.6) {
       startInertia(d.target, d.vYaw * 0.7, d.vPitch * 0.7);
     }
     const { x, y } = local(e);
-    canvasRef.current!.style.cursor = cursorFor(x, y);
+    const it = intentAt(x, y, e.altKey);
+    canvasRef.current!.style.cursor = CURSOR[it];
+    setHint(INTENT_HINT[it]);
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
     const r = canvasRef.current!.getBoundingClientRect();
-    if (tool === "pose" && hitJoint(e.clientX - r.left, e.clientY - r.top)) return;
+    if (hitHandleAt(e.clientX - r.left, e.clientY - r.top)) return;
     snapCamera();
   };
 
@@ -1003,8 +1025,6 @@ export default function Editor({ username }: { username: string }) {
       if (k === "f") { snapCamera(); return; }
       // Q / E: rotar la cámara en el plano de la pantalla.
       if (k === "q" || k === "e") { animateTo("camera", c.yaw, c.pitch, c.rotation + (k === "e" ? stepA : -stepA)); return; }
-      const t = TOOLS.find((t) => t.key.toLowerCase() === k);
-      if (t) setTool(t.id);
       if (k === "+" || k === "=") zoomBy(1);
       if (k === "-") zoomBy(-1);
       if (k === "0") fitView(resolution);
@@ -1100,7 +1120,7 @@ export default function Editor({ username }: { username: string }) {
       <header className="topbar">
         <div className="brand">SpritePoser</div>
         <div className="topbar-info">
-          {resolution}×{resolution}px · zoom {view.zoom}x · {TOOLS.find((t) => t.id === tool)!.hint}
+          {resolution}×{resolution}px · zoom {view.zoom}x
         </div>
         <div className="topbar-user">
           <span>{username}</span>
@@ -1130,17 +1150,20 @@ export default function Editor({ username }: { username: string }) {
             onWheel={onWheel}
             onDoubleClick={onDoubleClick}
             onContextMenu={(e) => e.preventDefault()}
+            onPointerLeave={() => setHint("")}
           />
+          {hint && !dragging && <div className="stage-hint">{hint}</div>}
           {showHelp ? (
             <div className="help">
               <button className="help-close" onClick={() => setShowHelp(false)} aria-label="Cerrar ayuda">×</button>
-              <div><b>Arrastrar articulación</b> moverla · <b>rombos</b>: giro en dos ejes (Shift: torsión)</div>
-              <div><b>Arrastrar fuera</b> girar la cámara · herramienta <b>Rotar</b>: girar el maniquí</div>
-              <div><b>Shift</b> + arrastrar o <b>Q / E</b>: rotar en el plano · <b>Ctrl</b>: pasos de 15°</div>
-              <div><b>Botón derecho</b> + arrastrar: mover con física (tela, llama, rayo, burbuja); al soltar, se queda así</div>
-              <div><b>Botón central / Espacio / Alt</b> desplazar vista</div>
-              <div><b>Rueda</b> zoom · <b>Doble clic</b> o <b>F</b> enderezar la cámara</div>
-              <div><b>← → ↑ ↓</b> girar la cámara 15° (Shift: 45°)</div>
+              <div><b>Clic izquierdo</b> y arrastrar:</div>
+              <div>· sobre una <b>articulación</b> → posarla</div>
+              <div>· sobre <b>{modelName}</b> → moverlo</div>
+              <div>· en el <b>vacío</b> → girar la cámara</div>
+              <div>· en el <b>borde del marco</b> → encuadrar</div>
+              <div><b>Clic derecho</b> y arrastrar → girar {modelName} (Shift: {kind === "objeto" ? "sobre su eje" : "en el plano"})</div>
+              <div><b>Rueda</b> zoom · <b>Espacio</b> o botón central: desplazar el lienzo</div>
+              <div>Al mover o girar, la tela y el líquido se mueven; al soltar, se quedan así.</div>
             </div>
           ) : (
             <button className="help-open btn" onClick={() => setShowHelp(true)} title="Ver controles">?</button>
@@ -1149,14 +1172,7 @@ export default function Editor({ username }: { username: string }) {
 
         <aside className="panel">
           <section>
-            <h3>Herramientas</h3>
-            <div className="tool-grid">
-              {TOOLS.map((t) => (
-                <button key={t.id} className={`btn tool ${tool === t.id ? "active" : ""}`} onClick={() => setTool(t.id)} title={`${t.hint} (${t.key})`}>
-                  {t.label}<kbd>{t.key}</kbd>
-                </button>
-              ))}
-            </div>
+            <h3>Vista</h3>
             <div className="row">
               <button className="btn" onClick={() => zoomBy(-1)} title="Alejar (-)">−</button>
               <button className="btn" onClick={() => fitView(resolution)} title="Ajustar vista (0)">Ajustar</button>
@@ -1168,6 +1184,9 @@ export default function Editor({ username }: { username: string }) {
               <button className="btn" onClick={mirrorPose}>Voltear</button>
               <button className="btn" onClick={resetPose}>Reiniciar pose</button>
             </div>
+            <label className="check" title="Al mover o girar el modelo, la tela, el líquido y los efectos reaccionan; al soltar, se quedan así">
+              <input type="checkbox" checked={physOnMove} onChange={(e) => setPhysOnMove(e.target.checked)} /> Física al mover y girar
+            </label>
             <label className="check" title="Al arrastrar muñecas, tobillos o puntas de los dedos se mueve la extremidad o el dedo entero">
               <input type="checkbox" checked={ik} onChange={(e) => setIk(e.target.checked)} /> IK en {kind === "mano" ? "las puntas de los dedos" : "muñecas y tobillos"}
             </label>
@@ -1234,9 +1253,9 @@ export default function Editor({ username }: { username: string }) {
                       <button className="btn" disabled={!spill.drops.length && !spill.puddles.length} onClick={() => setSpill(emptySpill())}>Limpiar charco</button>
                     </div>
                     <p className="muted small">
-                      El líquido siempre queda horizontal: inclina el recipiente (Rotar) y, si está abierto, se derrama por el borde.
-                      Con el botón derecho (arrastrando o girando) se agita: hace olas, salpica por el borde si está muy lleno y las
-                      gotas forman charcos. Al soltar se congela: las gotas se quedan suspendidas en el aire.
+                      El líquido siempre queda horizontal: inclina el recipiente (botón derecho) y, si está abierto, se derrama por
+                      el borde. Al moverlo o girarlo se agita, salpica si está muy lleno y las gotas forman charcos. Al soltar se
+                      congela: las gotas se quedan suspendidas en el aire.
                     </p>
                   </>
                 )}
@@ -1252,7 +1271,7 @@ export default function Editor({ username }: { username: string }) {
                 </div>
                 {animated && (
                   <p className="muted small">
-                    Mantén el botón derecho y arrastra para animarlo{propId === "llama" ? " (la llama se inclina y se estira con el movimiento)" : propId === "burbuja" ? " (la pompa se deforma)" : propId === "rayo" ? " (cada descarga es distinta)" : " (el líquido hace olas)"}; al soltar se queda en ese fotograma.
+                    Muévelo o gíralo para animarlo{propId === "llama" ? " (la llama se inclina y se estira con el movimiento)" : propId === "burbuja" ? " (la pompa se deforma)" : propId === "rayo" ? " (cada descarga es distinta)" : " (el líquido hace olas)"}; al soltar se queda en ese fotograma.
                   </p>
                 )}
               </div>
@@ -1295,8 +1314,9 @@ export default function Editor({ username }: { username: string }) {
           )}
 
           <section>
-            <h3>Pose</h3>
-            <div className="subhead">Dirección del maniquí</div>
+            <h3>{kind === "objeto" ? "Orientación" : "Pose"}</h3>
+            {kind !== "objeto" && <>
+            <div className="subhead">Hacia dónde mira</div>
             <div className="dirs">
               {DIRECTIONS.map((dir) => (
                 <button key={dir.deg} title={`${dir.name} (${dir.deg}°)`}
@@ -1312,12 +1332,22 @@ export default function Editor({ username }: { username: string }) {
                   onClick={() => animateTo("pose", pose.yaw, pose.pitch, (p.deg * Math.PI) / 180)}>{p.label}</button>
               ))}
             </div>
-            <Slider label="Giro" value={toDeg(pose.yaw)} min={-180} max={180} step={1} unit="°" def={0}
-              onChange={(v) => setPose((p) => ({ ...p, yaw: (v * Math.PI) / 180 }))} onStart={commit} />
-            <Slider label="Inclinación" value={toDeg(pose.pitch)} min={-180} max={180} step={1} unit="°" def={0}
-              onChange={(v) => setPose((p) => ({ ...p, pitch: (v * Math.PI) / 180 }))} onStart={commit} />
-            <Slider label="Rotación" value={toDeg(pose.rotation)} min={-180} max={180} step={1} unit="°" def={0}
-              onChange={(v) => setPose((p) => ({ ...p, rotation: (v * Math.PI) / 180 }))} onStart={commit} />
+            </>}
+            {kind === "objeto" && (
+              <>
+                <p className="muted">Arrástralo para moverlo y gíralo con el botón derecho: en horizontal se ladea, en vertical se inclina (Shift: gira sobre su eje).</p>
+                <button className="btn wide" onClick={() => animateTo("pose", 0, 0, 0)}>Enderezar</button>
+              </>
+            )}
+            <details className="fine">
+              <summary>Ajuste fino de la orientación</summary>
+              <Slider label={kind === "objeto" ? "Sobre su eje" : "Giro"} value={toDeg(pose.yaw)} min={-180} max={180} step={1} unit="°" def={0}
+                onChange={(v) => setPose((p) => ({ ...p, yaw: (v * Math.PI) / 180 }))} onStart={commit} />
+              <Slider label="Inclinación" value={toDeg(pose.pitch)} min={-180} max={180} step={1} unit="°" def={0}
+                onChange={(v) => setPose((p) => ({ ...p, pitch: (v * Math.PI) / 180 }))} onStart={commit} />
+              <Slider label={kind === "objeto" ? "Ladeo" : "Rotación"} value={toDeg(pose.rotation)} min={-180} max={180} step={1} unit="°" def={0}
+                onChange={(v) => setPose((p) => ({ ...p, rotation: (v * Math.PI) / 180 }))} onStart={commit} />
+            </details>
             {kind === "mano" && (
               <>
                 <div className="subhead">{handSel ? HAND_BONE_BY_ID[handSel].label : "Articulación"}</div>
@@ -1336,7 +1366,6 @@ export default function Editor({ username }: { username: string }) {
                 )}
               </>
             )}
-            {kind === "objeto" && <p className="muted">Los objetos no tienen articulaciones: gíralos con la herramienta Rotar o con los controles de arriba, y muévelos con el cuadrado azul.</p>}
             {kind === "humano" && <div className="subhead">{selHandle ? selHandle.handle ?? selHandle.label : "Articulación"}</div>}
             {kind !== "humano" ? null : selDef ? (
               <>
@@ -1357,15 +1386,23 @@ export default function Editor({ username }: { username: string }) {
 
           <section>
             <h3>Cámara</h3>
-            <p className="muted">Gira toda la escena alrededor del centro del encuadre (muévelo con la herramienta Vista). La luz se queda fija en el mundo: al girar la cámara ves el lado iluminado desde otro ángulo; al girar el maniquí, cambia qué lado suyo recibe la luz.</p>
-            <Slider label="Giro" value={toDeg(camera.yaw)} min={-180} max={180} step={1} unit="°" def={0}
-              onChange={(v) => setCamera((c) => ({ ...c, yaw: (v * Math.PI) / 180 }))} />
-            <Slider label="Inclinación" value={toDeg(camera.pitch)} min={-180} max={180} step={1} unit="°" def={0}
-              onChange={(v) => setCamera((c) => ({ ...c, pitch: (v * Math.PI) / 180 }))} />
-            <Slider label="Rotación" value={toDeg(camera.rotation)} min={-180} max={180} step={1} unit="°" def={0}
-              onChange={(v) => setCamera((c) => ({ ...c, rotation: (v * Math.PI) / 180 }))} />
-            <button className="btn wide" onClick={() => animateTo("camera", 0, 0, 0)}>Cámara de frente</button>
-            <button className="btn wide" disabled={!camera.target} onClick={() => setCamera((c) => ({ ...c, target: undefined }))} title="Vuelve a centrar el marco en su posición original">Centrar encuadre</button>
+            <div className="seg wrap">
+              {CAMERA_VIEWS.map((v) => {
+                const on = Math.abs(normAngle(camera.yaw - (v.yaw * Math.PI) / 180)) < 0.01 && Math.abs(normAngle(camera.pitch - (v.pitch * Math.PI) / 180)) < 0.01 && Math.abs(camera.rotation) < 0.01;
+                return <button key={v.label} title={v.title} className={`btn ${on ? "active" : ""}`} onClick={() => animateTo("camera", (v.yaw * Math.PI) / 180, (v.pitch * Math.PI) / 180, 0)}>{v.label}</button>;
+              })}
+            </div>
+            <button className="btn wide" disabled={!camera.target} onClick={() => setCamera((c) => ({ ...c, target: undefined }))} title="Vuelve a poner el marco donde estaba al principio">Centrar encuadre</button>
+            <p className="muted small">Arrastra en el vacío para girarla y el borde amarillo del marco para encuadrar.</p>
+            <details className="fine">
+              <summary>Ajuste fino</summary>
+              <Slider label="Giro" value={toDeg(camera.yaw)} min={-180} max={180} step={1} unit="°" def={0}
+                onChange={(v) => setCamera((c) => ({ ...c, yaw: (v * Math.PI) / 180 }))} />
+              <Slider label="Elevación" value={toDeg(camera.pitch)} min={-180} max={180} step={1} unit="°" def={0}
+                onChange={(v) => setCamera((c) => ({ ...c, pitch: (v * Math.PI) / 180 }))} />
+              <Slider label="Rotación" value={toDeg(camera.rotation)} min={-180} max={180} step={1} unit="°" def={0}
+                onChange={(v) => setCamera((c) => ({ ...c, rotation: (v * Math.PI) / 180 }))} />
+            </details>
           </section>
 
           <section>
