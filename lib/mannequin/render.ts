@@ -8,6 +8,7 @@ import {
 } from "./model";
 import { ITEM_BY_ID, buildEquipment, buildEquipmentTris, type ItemId, type Outfit } from "./equipment";
 import { clothPositions, isCloth, rigFor } from "./cloth";
+import { CREATURE_BY_ID, creatureGeometry, solveCreature, type CreatureId, type CreaturePose, type CreatureSettings } from "./creature";
 import { handPrims, solveHand, type HandPose, type HandSettings } from "./hand";
 import { PROP_BY_ID, PUDDLE_THICK, buildProp, liquidUp, liquidWaves, propScale, type PropAnim, type PropId, type PropSettings, type Spill } from "./props";
 import { mul, orientMatrix, rotZ } from "./model";
@@ -16,6 +17,7 @@ import { mul, orientMatrix, rotZ } from "./model";
 export type Subject =
   | { kind: "humano" }
   | { kind: "mano"; hand: HandPose; settings: HandSettings }
+  | { kind: "criatura"; id: CreatureId; pose: CreaturePose; settings: CreatureSettings }
   | { kind: "objeto"; id: PropId; settings: PropSettings; anim?: PropAnim; spill?: Spill };
 
 export type StyleId = "silueta" | "contorno" | "sombreado" | "lineart";
@@ -150,6 +152,24 @@ function handShapes(o: RenderOptions, subj: Extract<Subject, { kind: "mano" }>, 
   return { shapes, tris: [] as Tri[], scale: sk.scale };
 }
 
+/** Criatura: cápsulas del esqueleto y detalles (ojos, plumas, membranas…). Material: el del "Torso". */
+function creatureShapes(o: RenderOptions, subj: Extract<Subject, { kind: "criatura" }>, mats: Materials, palOf: (color: string | null) => number) {
+  const def = CREATURE_BY_ID[subj.id];
+  const sk = solveCreature(def, o.pose, subj.pose, subj.settings, o.resolution, o.camera);
+  const geo = creatureGeometry(def, sk, subj.settings, subj.pose);
+  const shaded = o.style === "sombreado";
+  const body = MAT_IDS[mats.torso];
+  const matId = (m?: MaterialId) => (m ? (shaded || m === "luz" || m === "cristal" ? MAT_IDS[m] : 0) : body);
+  const shapes: Shape[] = geo.prims.map((p) => {
+    let k = 1, bz = 1;
+    if (p.ell) ({ k, bz } = ellipse(p.a, p.b, p.ell.lat, p.ell.fwd, p.ell.depth));
+    const mat = matId(p.mat);
+    return { a: p.a, b: p.b, r0: p.r0 * k, r1: p.r1 * k, bz, group: p.group, far: !!p.far, mat, pal: mat === LIGHT ? palOf((o.emission ?? defaultEmission()).color) : palOf(p.color) };
+  });
+  const tris: Tri[] = geo.tris.map((t) => ({ p: t.p, n: t.n, group: t.group, mat: matId(t.mat), pal: palOf(t.color) }));
+  return { shapes, tris, scale: sk.scale };
+}
+
 /** Objeto: primitivas y triángulos locales llevados a la vista (los efectos planos solo giran en el plano). */
 function propShapes(o: RenderOptions, subj: Extract<Subject, { kind: "objeto" }>, palOf: (color: string | null) => number) {
   const geo = buildProp(subj.id, subj.settings, subj.anim, liquidUp(o.pose, subj.anim), subj.anim && liquidWaves(o.pose, subj.anim));
@@ -218,6 +238,7 @@ function propShapes(o: RenderOptions, subj: Extract<Subject, { kind: "objeto" }>
 
 function buildShapes(o: RenderOptions, mats: Materials, palOf: (color: string | null) => number): { shapes: Shape[]; tris: Tri[]; scale: number } {
   if (o.subject?.kind === "mano") return handShapes(o, o.subject, mats, palOf);
+  if (o.subject?.kind === "criatura") return creatureShapes(o, o.subject, mats, palOf);
   if (o.subject?.kind === "objeto") return propShapes(o, o.subject, palOf);
   const sk = solve(o.pose, o.preset, o.body, o.resolution, o.camera);
   // Las partes del cuerpo de material Luz brillan con el color de la luz emitida.

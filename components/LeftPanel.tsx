@@ -25,8 +25,11 @@ const POSE_GROUPS: { id: PoseCategory; label: string; weapon?: ItemId | "herrami
 ];
 
 type Props = {
-  kind: "humano" | "mano" | "objeto";
+  kind: "humano" | "mano" | "criatura" | "objeto";
   onHandPose: (id: HandPoseId) => void;
+  /** Poses de la criatura actual. */
+  creaturePoses?: { id: string; label: string }[];
+  onCreaturePose: (id: string) => void;
   /** El objeto actual emite luz (líquido luminoso, llama, rayo…). */
   propGlows: boolean;
   onPose: (id: PosePresetId) => void;
@@ -47,7 +50,7 @@ type Props = {
 };
 
 export default function LeftPanel({
-  kind, onHandPose, propGlows, onPose, light, onLight, materials, onMaterials, emission, onEmission, palette, style, onStyleShaded, outfit, onOutfit, clothFixed, onResetCloth, physics,
+  kind, onHandPose, creaturePoses, onCreaturePose, propGlows, onPose, light, onLight, materials, onMaterials, emission, onEmission, palette, style, onStyleShaded, outfit, onOutfit, clothFixed, onResetCloth, physics,
 }: Props) {
   const weapon = equippedWeapon(outfit);
   const tool = equippedTool(outfit);
@@ -61,6 +64,14 @@ export default function LeftPanel({
 
   return (
     <aside className="panel left">
+      {kind === "criatura" && creaturePoses && (
+        <section>
+          <h3>Poses</h3>
+          <div className="pose-grid">
+            {creaturePoses.map((p) => <button key={p.id} className="btn" onClick={() => onCreaturePose(p.id)}>{p.label}</button>)}
+          </div>
+        </section>
+      )}
       {kind === "mano" && (
         <section>
           <h3>Poses de la mano</h3>
@@ -151,7 +162,7 @@ export default function LeftPanel({
         {!shaded && <ShadedHint onClick={onStyleShaded} />}
         <div className={shaded ? "" : "dimmed"}>
           {kind === "objeto" && <p className="muted small">Cada objeto tiene sus propios materiales (cristal, cerámica, metal…). Sus colores y si brilla se eligen en Modelo.</p>}
-          {kind !== "objeto" && <div className="subhead">{kind === "mano" ? "Toda la mano" : "Todo el cuerpo"}</div>}
+          {kind !== "objeto" && <div className="subhead">{kind === "mano" ? "Toda la mano" : kind === "criatura" ? "Toda la criatura" : "Todo el cuerpo"}</div>}
           {kind !== "objeto" && <div className="seg wrap">
             {MATERIALS.map((m) => (
               <button key={m.id} className={`btn ${allSame === m.id ? "active" : ""}`}

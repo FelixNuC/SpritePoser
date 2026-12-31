@@ -18,17 +18,26 @@ import {
 } from "@/lib/mannequin/props";
 import { capacity, fullVolume, lowestRim, rimCrest, vesselProfile } from "@/lib/mannequin/liquid";
 import { apply as applyM, orientMatrix } from "@/lib/mannequin/model";
+import {
+  CREATURES, CREATURE_BY_ID, boneLimit, clampCreature, creatureBottom, creatureChain, creatureHandles, creaturePreset, defaultCreaturePlacement,
+  defaultCreatureSettings, restCreaturePose, rotateCreatureToward, solveCreature,
+  type CreatureId, type CreaturePose, type CreatureSettings,
+} from "@/lib/mannequin/creature";
 import type { Subject } from "@/lib/mannequin/render";
 
 /** Tipo de modelo que se edita. */
-type Kind = "humano" | "mano" | "objeto";
+type Kind = "humano" | "mano" | "criatura" | "objeto";
 const KINDS: { id: Kind; label: string }[] = [
   { id: "humano", label: "Humano" },
   { id: "mano", label: "Mano" },
+  { id: "criatura", label: "Criatura" },
   { id: "objeto", label: "Objeto" },
 ];
 /** Estado que guarda el historial (deshacer/rehacer). */
-type Snap = { pose: Pose; hand: HandPose };
+type Snap = { pose: Pose; hand: HandPose; creature?: { id: CreatureId; pose: CreaturePose } };
+const CREATURE_CATS: { id: string; label: string }[] = [
+  { id: "animales", label: "Animales" }, { id: "fantasia", label: "Fantasía" }, { id: "maquinas", label: "Máquinas" },
+];
 import { DEFAULT_LIGHT, PALETTES, STYLES, defaultEmission, defaultMaterials, renderFrame, renderSprite, type StyleId } from "@/lib/mannequin/render";
 import LeftPanel from "@/components/LeftPanel";
 import { emptyOutfit, equippedInstrument, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
@@ -85,6 +94,8 @@ type Drag =
   | { kind: "pan"; sx: number; sy: number; ox: number; oy: number }
   | { kind: "frame"; sx: number; sy: number; t0: { x: number; y: number; z: number }; px: number; py: number }
   | { kind: "hbone"; id: HandBoneId }
+  | { kind: "cbone"; id: string }
+  | { kind: "cjoy"; id: string; sx: number; sy: number; h0: number; v0: number }
   | { kind: "hjoy"; sx: number; sy: number; angle: number; swing: number; twist: number };
 
 /** Qué se gira: la cámara (toda la escena) o el personaje (su orientación en el mundo). */
@@ -139,6 +150,16 @@ export default function Editor({ username }: { username: string }) {
   const [handPose, setHandPose] = useState<HandPose>(defaultHandPose);
   const [handSettings, setHandSettings] = useState<HandSettings>(defaultHandSettings);
   const [handSel, setHandSel] = useState<HandBoneId | null>(null);
+  // Criaturas: cada una guarda su pose, tamaño y colores.
+  const [creatureId, setCreatureId] = useState<CreatureId>("perro");
+  const [creaturePoses, setCreaturePoses] = useState<Record<string, CreaturePose>>({});
+  const [creatureSettings, setCreatureSettings] = useState<Record<string, CreatureSettings>>({});
+  const [creatureSel, setCreatureSel] = useState<string | null>(null);
+  const cdef = CREATURE_BY_ID[creatureId];
+  const cpose = creaturePoses[creatureId] ?? restCreaturePose(cdef);
+  const cset = creatureSettings[creatureId] ?? defaultCreatureSettings(creatureId);
+  const setCPose = (p: CreaturePose) => setCreaturePoses((all) => ({ ...all, [creatureId]: p }));
+  const updateCSet = (patch: Partial<CreatureSettings>) => setCreatureSettings((all) => ({ ...all, [creatureId]: { ...(all[creatureId] ?? defaultCreatureSettings(creatureId)), ...patch } }));
   const [propId, setPropId] = useState<PropId>("pocion");
   const [propSettings, setPropSettings] = useState<Record<PropId, PropSettings>>(
     () => Object.fromEntries(PROPS.map((p) => [p.id, defaultPropSettings(p.id)])) as Record<PropId, PropSettings>,
@@ -154,9 +175,10 @@ export default function Editor({ username }: { username: string }) {
   const placements = useRef<Partial<Record<Kind, Pose>>>({});
   const subject = useMemo<Subject>(() => (
     kind === "mano" ? { kind: "mano", hand: handPose, settings: handSettings }
+      : kind === "criatura" ? { kind: "criatura", id: creatureId, pose: cpose, settings: cset }
       : kind === "objeto" ? { kind: "objeto", id: propId, settings: propSet, anim: animated ? propAnim : undefined, spill }
         : { kind: "humano" }
-  ), [kind, handPose, handSettings, propId, propSet, animated, propAnim, spill]);
+  ), [kind, handPose, handSettings, propId, propSet, animated, propAnim, spill, creatureId, cpose, cset]);
 
   const palette = PALETTES.find((p) => p.id === paletteId)!;
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -186,6 +208,9 @@ export default function Editor({ username }: { username: string }) {
   }, [renderOpts, view, size]);
   const skeleton = useMemo(() => solve(pose, preset, body, resolution, camera), [pose, preset, body, resolution, camera]);
   const handSk = useMemo(() => solveHand(pose, handPose, handSettings, resolution, camera), [pose, handPose, handSettings, resolution, camera]);
+  const creatureSk = useMemo(() => solveCreature(cdef, pose, cpose, cset, resolution, camera), [cdef, pose, cpose, cset, resolution, camera]);
+  const solveCreatureWith = (cp: CreaturePose) => solveCreature(cdef, pose, cp, cset, resolution, camera);
+  const cHandles = useMemo(() => creatureHandles(cdef), [cdef]);
   /** Resuelve la mano con otra pose de dedos (para la hitbox y el IK). */
   const solveHandWith = (hp: HandPose) => solveHand(pose, hp, handSettings, resolution, camera);
 
@@ -315,6 +340,25 @@ export default function Editor({ username }: { username: string }) {
       }
       ctx.globalAlpha = 1;
       square(handSk.root.x, handSk.root.y);
+    } else if (showJoints && kind === "criatura") {
+      // Criatura: huesos, articulaciones (rombos: giro con joystick) y cuadrado para moverla.
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "rgba(255,196,0,0.5)";
+      ctx.beginPath();
+      for (const b of cdef.bones) {
+        if (b.hidden) continue;
+        const q = creatureSk.bones[b.id], a = toScreen(q.start.x, q.start.y), e = toScreen(q.end.x, q.end.y);
+        ctx.moveTo(a.x, a.y); ctx.lineTo(e.x, e.y);
+      }
+      ctx.stroke();
+      const backZ = creatureSk.root.z + creatureSk.scale * 0.04;
+      for (const h of cHandles) {
+        const q = creatureSk.bones[h.id];
+        ctx.globalAlpha = q.end.z > backZ ? 0.45 : 1;
+        handle(q.end.x, q.end.y, !!h.joy, creatureSel === h.id);
+      }
+      ctx.globalAlpha = 1;
+      square(creatureSk.root.x, creatureSk.root.y);
     } else if (showJoints && kind === "objeto") {
       const r = projectPoint(camera, { x: pose.x, y: pose.y, z: pose.z ?? 0 }, resolution);
       square(r.x, r.y);
@@ -364,30 +408,33 @@ export default function Editor({ username }: { username: string }) {
       ctx.lineWidth = 1;
       ctx.strokeRect(r.x - 5.5, r.y - 5.5, 11, 11);
     }
-  }, [sprite, size, view, resolution, showGrid, showJoints, skeleton, selected, toScreen, kind, handSk, handSel, camera, pose]);
+  }, [sprite, size, view, resolution, showGrid, showJoints, skeleton, selected, toScreen, kind, handSk, handSel, camera, pose, cdef, creatureSk, cHandles, creatureSel]);
 
   useEffect(() => { draw(); }, [draw]);
 
   // ---------- Historial ----------
   const commit = useCallback(() => {
-    setPast((p) => [...p.slice(-99), { pose, hand: handPose }]);
+    setPast((p) => [...p.slice(-99), { pose, hand: handPose, creature: { id: creatureId, pose: cpose } }]);
     setFuture([]);
-  }, [pose, handPose]);
-  const restore = (s: Snap) => { setPose(s.pose); setHandPose(s.hand); };
+  }, [pose, handPose, creatureId, cpose]);
+  const restore = (s: Snap) => {
+    setPose(s.pose); setHandPose(s.hand);
+    if (s.creature) { const c = s.creature; setCreaturePoses((all) => ({ ...all, [c.id]: c.pose })); }
+  };
   const undo = useCallback(() => {
     if (!past.length) return;
     if (animRef.current !== null) { cancelAnimationFrame(animRef.current); animRef.current = null; }
-    setFuture((f) => [{ pose, hand: handPose }, ...f]);
+    setFuture((f) => [{ pose, hand: handPose, creature: { id: creatureId, pose: cpose } }, ...f]);
     restore(past[past.length - 1]);
     setPast(past.slice(0, -1));
-  }, [past, pose, handPose]);
+  }, [past, pose, handPose, creatureId, cpose]);
   const redo = useCallback(() => {
     if (!future.length) return;
     if (animRef.current !== null) { cancelAnimationFrame(animRef.current); animRef.current = null; }
-    setPast((p) => [...p, { pose, hand: handPose }]);
+    setPast((p) => [...p, { pose, hand: handPose, creature: { id: creatureId, pose: cpose } }]);
     restore(future[0]);
     setFuture(future.slice(1));
-  }, [future, pose, handPose]);
+  }, [future, pose, handPose, creatureId, cpose]);
   const updatePose = (fn: (p: Pose) => Pose) => { commit(); setPose(fn); };
   /** Límites articulares + hitbox: la nueva pose no puede hacer que una parte atraviese a otra. */
   const constrain = (prev: Pose, next: Pose) => constrainStep(prev, clampPose(next), { preset, body, resolution, outfit });
@@ -403,10 +450,10 @@ export default function Editor({ username }: { username: string }) {
     placements.current[kind] = pose;
     const saved = placements.current[k];
     const base = k === "humano" ? defaultPose(preset, body, resolution)
-      : { ...pose, ...(k === "mano" ? defaultHandPlacement(resolution) : defaultPropPlacement(resolution)) };
+      : { ...pose, ...(k === "mano" ? defaultHandPlacement(resolution) : k === "criatura" ? defaultCreaturePlacement(cdef, resolution, cset) : defaultPropPlacement(resolution)) };
     setPose(saved ?? base);
     setPast([]); setFuture([]);
-    setSelected(null); setHandSel(null);
+    setSelected(null); setHandSel(null); setCreatureSel(null);
     setKind(k);
   };
 
@@ -425,6 +472,19 @@ export default function Editor({ username }: { username: string }) {
     let best: HandBoneId | null = null, bestD = 7 * 7;
     for (const h of HAND_HANDLES) {
       const p = toScreen(handSk.bones[h.id].end.x, handSk.bones[h.id].end.y);
+      const d = (p.x - sx) ** 2 + (p.y - sy) ** 2;
+      if (d < bestD) { bestD = d; best = h.id; }
+    }
+    return best;
+  };
+  /** Articulación de la criatura bajo el cursor (o "root": el cuadrado para moverla). */
+  const hitCreature = (sx: number, sy: number): string | null => {
+    if (!showJoints) return null;
+    const r = toScreen(creatureSk.root.x, creatureSk.root.y);
+    if (Math.abs(sx - r.x) <= 6 && Math.abs(sy - r.y) <= 6) return "root";
+    let best: string | null = null, bestD = 8 * 8;
+    for (const h of cHandles) {
+      const q = creatureSk.bones[h.id], p = toScreen(q.end.x, q.end.y);
       const d = (p.x - sx) ** 2 + (p.y - sy) ** 2;
       if (d < bestD) { bestD = d; best = h.id; }
     }
@@ -740,6 +800,34 @@ export default function Editor({ username }: { username: string }) {
     animRef.current = requestAnimationFrame(step);
   };
 
+  /** Pose predefinida de la criatura, con transición suave y apoyada en el suelo (salvo los peces). */
+  const applyCreaturePose = (id: string) => {
+    stopAnim();
+    commit();
+    const target = creaturePreset(cdef, id), from = cpose;
+    const dy = cdef.floats ? 0 : creatureBottom(cdef, solveCreatureWith(from)) - creatureBottom(cdef, solveCreatureWith(target));
+    const y0 = pose.y;
+    const t0 = performance.now(), dur = 300;
+    const lerp = (a: Record<string, number>, b: Record<string, number>, e: number) =>
+      Object.fromEntries(Object.keys(b).map((k) => [k, normAngle((a[k] ?? 0) + normAngle(b[k] - (a[k] ?? 0)) * e)]));
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / dur);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      setCPose({ a: lerp(from.a, target.a, e), s: lerp(from.s, target.s, e), t: lerp(from.t, target.t, e) });
+      setPose((p) => ({ ...p, y: y0 + dy * e }));
+      animRef.current = k < 1 ? requestAnimationFrame(step) : null;
+    };
+    animRef.current = requestAnimationFrame(step);
+  };
+  /** Cambia de criatura y la coloca en el centro del marco. */
+  const pickCreature = (id: CreatureId) => {
+    stopAnim();
+    setCreatureId(id); setCreatureSel(null);
+    const set = creatureSettings[id] ?? defaultCreatureSettings(id);
+    setPose((p) => ({ ...p, ...defaultCreaturePlacement(CREATURE_BY_ID[id], resolution, set) }));
+    setPast([]); setFuture([]);
+  };
+
   const startDrag = (d: Drag) => { dragRef.current = d; setDragging(d.kind); };
 
   /** ¿Hay modelo (un píxel pintado del sprite) bajo el cursor? Con algo de margen para acertar a zoom bajo. */
@@ -762,7 +850,7 @@ export default function Editor({ username }: { username: string }) {
   };
   /** Articulación (o control) bajo el cursor, según el modelo. */
   const hitHandleAt = (sx: number, sy: number): string | null =>
-    kind === "mano" ? hitHand(sx, sy) : kind === "objeto" ? (hitPropRoot(sx, sy) ? "root" : null) : hitJoint(sx, sy);
+    kind === "mano" ? hitHand(sx, sy) : kind === "criatura" ? hitCreature(sx, sy) : kind === "objeto" ? (hitPropRoot(sx, sy) ? "root" : null) : hitJoint(sx, sy);
 
   /** Qué hará arrastrar desde aquí con el botón izquierdo (y texto de ayuda para la barra inferior). */
   type Intent = "pan" | "joint" | "move" | "frame" | "orbit";
@@ -775,7 +863,8 @@ export default function Editor({ username }: { username: string }) {
     if (hitFrame(sx, sy)) return "frame";
     return "orbit";
   };
-  const modelName = kind === "mano" ? "la mano" : kind === "objeto" ? "el objeto" : "el maniquí";
+  const modelName = kind === "mano" ? "la mano" : kind === "objeto" ? "el objeto"
+    : kind === "criatura" ? `${["serpiente", "arana"].includes(creatureId) ? "la" : "el"} ${cdef.label.toLowerCase()}` : "el maniquí";
   const INTENT_HINT: Record<Intent, string> = {
     pan: "Arrastra para desplazar el lienzo",
     joint: "Arrastra para mover la articulación",
@@ -817,6 +906,15 @@ export default function Editor({ username }: { username: string }) {
     }
     // Articulación
     commit();
+    if (kind === "criatura") {
+      const hit = hitCreature(x, y)!;
+      setCreatureSel(hit);
+      const h = cHandles.find((q) => q.id === hit)!;
+      startDrag(h.joy
+        ? { kind: "cjoy", id: hit, sx: x, sy: y, h0: cpose[h.joy.h][hit] ?? 0, v0: h.joy.v ? cpose[h.joy.v][hit] ?? 0 : 0 }
+        : { kind: "cbone", id: hit });
+      return;
+    }
     if (kind === "mano") {
       const hit = hitHand(x, y) as HandBoneId;
       setHandSel(hit);
@@ -882,7 +980,7 @@ export default function Editor({ username }: { username: string }) {
         }
       } else if (e.shiftKey) {
         // Rotación en el plano: el personaje gira sobre su pelvis; la cámara, sobre el centro del marco.
-        const root = kind === "mano" ? handSk.root : skeleton.root;
+        const root = kind === "mano" ? handSk.root : kind === "criatura" ? creatureSk.root : skeleton.root;
         const c = d.target === "pose" ? toScreen(root.x, root.y) : toScreen(resolution / 2, resolution / 2);
         const da = normAngle(Math.atan2(y - c.y, x - c.x) - Math.atan2(d.ly - c.y, d.lx - c.x));
         setOrient(d.target, (o) => ({ rotation: normAngle(o.rotation + da) }));
@@ -936,6 +1034,29 @@ export default function Editor({ username }: { username: string }) {
           angles: { ...handPose.angles, palm: d.angle - (x - d.sx) * k * side },
           swing: { ...handPose.swing, palm: d.swing - (y - d.sy) * k },
         });
+    } else if (d.kind === "cjoy") {
+      // Rombo de la criatura (base o giro del brazo robótico…): horizontal y vertical, cada uno en su eje.
+      const h = cHandles.find((q) => q.id === d.id)!, k = 0.012;
+      const next: CreaturePose = { ...cpose, [h.joy!.h]: { ...cpose[h.joy!.h], [d.id]: d.h0 + (x - d.sx) * k } };
+      if (h.joy!.v) next[h.joy!.v] = { ...next[h.joy!.v], [d.id]: d.v0 - (y - d.sy) * k };
+      setCPose(clampCreature(cdef, next));
+    } else if (d.kind === "cbone") {
+      // La articulación sigue al cursor; con IK se mueve la cadena entera (pata, cola, cuello…).
+      const m = toSprite(x, y);
+      const h = cHandles.find((q) => q.id === d.id)!;
+      const axes = e.shiftKey ? [h.axes.length > 1 ? h.axes[1] : "s"] : h.axes;
+      const chain = creatureChain(cdef, d.id, ik ? h.chain : 1).reverse();
+      let next = cpose;
+      for (let it = 0; it < (chain.length > 1 ? 6 : 1); it++) {
+        for (const id of chain) for (const ax of axes) {
+          if (ax === "t") continue;
+          const [lo, hi] = boneLimit(cdef.bones.find((b) => b.id === id)!, ax);
+          if (lo === hi) continue;
+          const sk = solveCreatureWith(next);
+          next = clampCreature(cdef, rotateCreatureToward(next, sk, id, sk.bones[d.id].end, m.x, m.y, ax));
+        }
+      }
+      setCPose(next);
     } else if (d.kind === "hbone") {
       // Dedo: la articulación sigue al cursor. En la punta, con IK se dobla el dedo entero.
       const m = toSprite(x, y);
@@ -1069,6 +1190,7 @@ export default function Editor({ username }: { username: string }) {
 
   const resetPose = () => {
     if (kind === "mano") { commit(); setHandPose(defaultHandPose()); setPose((p) => ({ ...p, ...defaultHandPlacement(resolution) })); }
+    else if (kind === "criatura") { commit(); setCPose(restCreaturePose(cdef)); setPose((p) => ({ ...p, ...defaultCreaturePlacement(cdef, resolution, cset) })); }
     else if (kind === "objeto") updatePose((p) => ({ ...p, ...defaultPropPlacement(resolution) }));
     else updatePose(() => defaultPose(preset, body, resolution));
   };
@@ -1076,10 +1198,11 @@ export default function Editor({ username }: { username: string }) {
   const mirrorPose = () => {
     // Mano: pasa de derecha a izquierda (y al revés). Objeto: se refleja su orientación.
     if (kind === "mano") setHandSettings((s) => ({ ...s, left: !s.left }));
+    else if (kind === "criatura") updatePose((p) => ({ ...p, x: resolution - p.x, yaw: normAngle(p.yaw + Math.PI) }));
     else if (kind === "objeto") updatePose((p) => ({ ...p, x: resolution - p.x, yaw: -p.yaw, rotation: -p.rotation }));
     else updatePose((p) => mirror(p, resolution));
   };
-  const subjectName = kind === "mano" ? `mano${handSettings.left ? "_izq" : ""}` : kind === "objeto" ? propId : preset;
+  const subjectName = kind === "mano" ? `mano${handSettings.left ? "_izq" : ""}` : kind === "criatura" ? creatureId : kind === "objeto" ? propId : preset;
 
   const exportPng = () => {
     const frame = renderFrame(renderOpts);
@@ -1137,6 +1260,7 @@ export default function Editor({ username }: { username: string }) {
       <div className="workspace">
         <LeftPanel
           kind={kind} onHandPose={applyHandPose}
+          creaturePoses={kind === "criatura" ? cdef.poses : undefined} onCreaturePose={applyCreaturePose}
           propGlows={kind === "objeto" && (propSet.glow || !!PROP_BY_ID[propId].billboard)}
           onPose={applyPosePreset}
           light={worldToView(camera, light)} onLight={(v) => setLight(viewToWorld(camera, v))}
@@ -1194,7 +1318,7 @@ export default function Editor({ username }: { username: string }) {
               <input type="checkbox" checked={physOnMove} onChange={(e) => setPhysOnMove(e.target.checked)} /> Física al mover y girar
             </label>
             <label className="check" title="Al arrastrar muñecas, tobillos o puntas de los dedos se mueve la extremidad o el dedo entero">
-              <input type="checkbox" checked={ik} onChange={(e) => setIk(e.target.checked)} /> IK en {kind === "mano" ? "las puntas de los dedos" : "muñecas y tobillos"}
+              <input type="checkbox" checked={ik} onChange={(e) => setIk(e.target.checked)} /> IK en {kind === "mano" ? "las puntas de los dedos" : kind === "criatura" ? "patas, colas y cuellos" : "muñecas y tobillos"}
             </label>
             <label className="check"><input type="checkbox" checked={showJoints} onChange={(e) => setShowJoints(e.target.checked)} /> Articulaciones (J)</label>
             <label className="check"><input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} /> Rejilla (G)</label>
@@ -1219,6 +1343,29 @@ export default function Editor({ username }: { username: string }) {
                   <button className={`btn ${!handSettings.left ? "active" : ""}`} onClick={() => setHandSettings((s) => ({ ...s, left: false }))}>Derecha</button>
                   <button className={`btn ${handSettings.left ? "active" : ""}`} onClick={() => setHandSettings((s) => ({ ...s, left: true }))}>Izquierda</button>
                 </div>
+              </div>
+            )}
+            {kind === "criatura" && (
+              <div className="settings">
+                {CREATURE_CATS.map((c) => (
+                  <div key={c.id}>
+                    <div className="subhead">{c.label}</div>
+                    <div className="pose-grid">
+                      {CREATURES.filter((q) => q.cat === c.id).map((q) => (
+                        <button key={q.id} className={`btn ${creatureId === q.id ? "active" : ""}`} onClick={() => pickCreature(q.id)}>{q.label}</button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <div className="subhead">{cdef.label}</div>
+                <Slider label="Tamaño" value={cset.size} min={0.3} max={1.6} step={0.01} def={1} onChange={(v) => updateCSet({ size: v })} />
+                {cdef.colorLabels.map((l, i) => (
+                  <label key={l} className="field">
+                    <span>{l}</span>
+                    <input type="color" value={cset.colors[i]} onChange={(e) => updateCSet({ colors: cset.colors.map((c, j) => (j === i ? e.target.value : c)) })} />
+                  </label>
+                ))}
+                <button className="btn wide" onClick={() => updateCSet(defaultCreatureSettings(creatureId))}>Colores originales</button>
               </div>
             )}
             {kind === "objeto" && (
@@ -1321,7 +1468,13 @@ export default function Editor({ username }: { username: string }) {
 
           <section>
             <h3>{kind === "objeto" ? "Orientación" : "Pose"}</h3>
-            {kind !== "objeto" && <>
+            {kind === "criatura" && (
+              <>
+                <p className="muted">Gírala con el botón derecho (Shift: en el plano) y usa Voltear para que mire al otro lado.</p>
+                <button className="btn wide" onClick={() => animateTo("pose", 0, 0, 0)}>Enderezar</button>
+              </>
+            )}
+            {kind !== "objeto" && kind !== "criatura" && <>
             <div className="subhead">Hacia dónde mira</div>
             <div className="dirs">
               {DIRECTIONS.map((dir) => (
@@ -1354,6 +1507,25 @@ export default function Editor({ username }: { username: string }) {
               <Slider label={kind === "objeto" ? "Ladeo" : "Rotación"} value={toDeg(pose.rotation)} min={-180} max={180} step={1} unit="°" def={0}
                 onChange={(v) => setPose((p) => ({ ...p, rotation: (v * Math.PI) / 180 }))} onStart={commit} />
             </details>
+            {kind === "criatura" && (() => {
+              const b = creatureSel ? cdef.bones.find((q) => q.id === creatureSel) : null;
+              return (
+                <>
+                  <div className="subhead">{b ? b.label : "Articulación"}</div>
+                  {b ? (["a", "s", "t"] as const).map((ax) => {
+                    const [lo, hi] = boneLimit(b, ax);
+                    if (lo === hi) return null;
+                    return (
+                      <Slider key={ax} label={ax === "a" ? "Doblar" : ax === "s" ? "De lado" : "Girar"} value={toDeg(cpose[ax][b.id] ?? 0)} min={lo} max={hi} step={1} unit="°"
+                        def={b.rest[ax === "a" ? 0 : ax === "s" ? 1 : 2]} onStart={commit}
+                        onChange={(v) => setCPose(clampCreature(cdef, { ...cpose, [ax]: { ...cpose[ax], [b.id]: (v * Math.PI) / 180 } }))} />
+                    );
+                  }) : (
+                    <p className="muted">Pulsa una articulación para seleccionarla. Arrastra las puntas (patas, cola, cabeza) para mover la cadena entera; con Shift se mueven de lado.</p>
+                  )}
+                </>
+              );
+            })()}
             {kind === "mano" && (
               <>
                 <div className="subhead">{handSel ? HAND_BONE_BY_ID[handSel].label : "Articulación"}</div>
