@@ -316,6 +316,44 @@ export function orientMatrix(o: Orientation): Mat3 {
 }
 const transpose = (m: Mat3): Mat3 => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
 
+/**
+ * Ángulos (yaw, pitch, rotation) de una matriz M = rotZ(rotation)·rotX(pitch)·rotY(−yaw). De las dos soluciones
+ * se elige la más cercana a `near`, para que el giro sea continuo.
+ */
+export function orientFromMatrix(M: Mat3, near: Orientation): Orientation {
+  const sp = Math.max(-1, Math.min(1, M[7])), c0 = Math.hypot(M[6], M[8]);
+  const sols: Orientation[] = [];
+  for (const cp of [c0, -c0]) {
+    const p = Math.atan2(sp, cp);
+    if (Math.abs(cp) < 1e-6) {
+      // Bloqueo de cardán: se conserva el yaw y se despeja la rotación.
+      const q = -near.yaw, R = mul(M, mul(transpose(rotY(q)), transpose(rotX(p))));
+      sols.push({ yaw: near.yaw, pitch: p, rotation: Math.atan2(R[3], R[0]) });
+      break;
+    }
+    const q = Math.atan2(-M[6] / cp, M[8] / cp), r = Math.atan2(-M[1] / cp, M[4] / cp);
+    sols.push({ yaw: -q, pitch: p, rotation: r });
+  }
+  const dist = (o: Orientation) => {
+    const d = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    return d(o.yaw, near.yaw) + d(o.pitch, near.pitch) + d(o.rotation, near.rotation);
+  };
+  const best = sols.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  // Se mantienen los ángulos cerca de los anteriores (sin saltos de 360°).
+  const unwrap = (v: number, ref: number) => ref + Math.atan2(Math.sin(v - ref), Math.cos(v - ref));
+  return { yaw: unwrap(best.yaw, near.yaw), pitch: unwrap(best.pitch, near.pitch), rotation: unwrap(best.rotation, near.rotation) };
+}
+
+/**
+ * Gira un objeto como una bola bajo la mano, en ejes de la pantalla: `side` lo ladea (alrededor del eje de la
+ * vista, arrastre horizontal) y `tilt` lo inclina hacia delante o atrás (eje horizontal de la pantalla).
+ */
+export function tumble(o: Orientation, cam: Orientation, side: number, tilt: number): Orientation {
+  const C = orientMatrix(cam);
+  const M = mul(transpose(C), mul(mul(rotZ(side), rotX(tilt)), mul(C, orientMatrix(o))));
+  return orientFromMatrix(M, o);
+}
+
 /** Mundo → pantalla (sin traslación): vectores como direcciones de luz. */
 export const worldToView = (cam: Camera, v: Vec3) => apply(orientMatrix(cam), v);
 /** Pantalla → mundo (sin traslación). */

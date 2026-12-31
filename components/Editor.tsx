@@ -5,7 +5,7 @@ import {
   BONES, BONE_BY_ID, PRESETS, SIZE_GROUPS,
   type BodySettings, type BoneId, type Camera, type Orientation, type Pose, type PosePresetId, type PresetId, type Vec3,
   clampPose, defaultBody, defaultCamera, defaultPose, facingSide, feetBottom, jointLimits, legLengthPx, mirrorPose as mirror, normAngle,
-  presetAngles, projectPoint, rotateToward, solve, viewToWorld, worldToView,
+  presetAngles, projectPoint, rotateToward, solve, tumble, viewToWorld, worldToView,
 } from "@/lib/mannequin/model";
 import { constrainStep } from "@/lib/mannequin/collision";
 import {
@@ -39,7 +39,7 @@ type Tool = "pose" | "move" | "rotate" | "pan";
 const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: "pose", label: "Articular", key: "A", hint: "Arrastra una articulación para moverla · arrastra fuera de ellas para girar la cámara" },
   { id: "move", label: "Mover", key: "M", hint: "Arrastra para mover el maniquí" },
-  { id: "rotate", label: "Rotar", key: "R", hint: "Arrastra para girar el maniquí (no la cámara; Shift: rotar en el plano)" },
+  { id: "rotate", label: "Rotar", key: "R", hint: "Arrastra para girar el maniquí (no la cámara; Shift: rotar en el plano). Objetos: horizontal ladea, vertical inclina, Shift gira sobre su eje" },
   { id: "pan", label: "Vista", key: "H", hint: "Arrastra para encuadrar: lo que quede dentro del marco es lo que se exporta (Espacio, Alt o botón central: desplazar el lienzo)" },
 ];
 
@@ -648,7 +648,8 @@ export default function Editor({ username }: { username: string }) {
       const decay = Math.exp(-dt * 6);
       vYaw *= decay; vPitch *= decay;
       if (Math.abs(vYaw) < 0.03 && Math.abs(vPitch) < 0.03) { animRef.current = null; return; }
-      setOrient(target, (o) => ({ yaw: normAngle(o.yaw + vYaw * dt), pitch: clampPitch(o.pitch + vPitch * dt) }));
+      if (target === "pose" && kind === "objeto") setPose((p) => ({ ...p, ...tumble(p, camera, vYaw * dt, vPitch * dt) }));
+      else setOrient(target, (o) => ({ yaw: normAngle(o.yaw + vYaw * dt), pitch: clampPitch(o.pitch + vPitch * dt) }));
       animRef.current = requestAnimationFrame(step);
     };
     animRef.current = requestAnimationFrame(step);
@@ -842,14 +843,25 @@ export default function Editor({ username }: { username: string }) {
       const cur = orientOf(d.target);
       const now = performance.now();
       const dt = Math.max(1, now - d.lt) / 1000;
-      if (e.shiftKey) {
+      const K = 0.0095; // radianes por píxel de pantalla
+      if (d.target === "pose" && kind === "objeto") {
+        // Objetos: se giran como una bola bajo la mano, en ejes de la pantalla. Horizontal = ladear a izquierda o
+        // derecha, vertical = inclinar hacia delante o atrás (así un vaso se inclina en cualquier dirección).
+        // Shift: girar sobre su propio eje.
+        if (e.shiftKey) { setPose((p) => ({ ...p, yaw: normAngle(p.yaw + dx * K) })); d.vYaw = 0; d.vPitch = 0; }
+        else {
+          setPose((p) => ({ ...p, ...tumble(p, camera, dx * K, dy * K) }));
+          const cap = 9;
+          d.vYaw = Math.max(-cap, Math.min(cap, d.vYaw * 0.5 + ((dx * K) / dt) * 0.5));
+          d.vPitch = Math.max(-cap, Math.min(cap, d.vPitch * 0.5 + ((dy * K) / dt) * 0.5));
+        }
+      } else if (e.shiftKey) {
         // Rotación en el plano: el personaje gira sobre su pelvis; la cámara, sobre el centro del marco.
         const c = d.target === "pose" ? toScreen(skeleton.root.x, skeleton.root.y) : toScreen(resolution / 2, resolution / 2);
         const da = normAngle(Math.atan2(y - c.y, x - c.x) - Math.atan2(d.ly - c.y, d.lx - c.x));
         setOrient(d.target, (o) => ({ rotation: normAngle(o.rotation + da) }));
         d.vYaw = 0; d.vPitch = 0;
       } else {
-        const K = 0.0095; // radianes por píxel de pantalla
         // Si el maniquí está boca abajo, el giro horizontal se invierte para que siga a la mano.
         const flip = Math.cos(cur.pitch) < 0 ? -1 : 1;
         d.rawYaw = normAngle(d.rawYaw + dx * K * flip);
