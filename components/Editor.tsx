@@ -14,7 +14,7 @@ import {
 } from "@/lib/mannequin/hand";
 import {
   ANIMATED, PROPS, PROP_BY_ID, PROP_CATEGORIES, PUDDLE_THICK, defaultPropPlacement, defaultPropSettings, emptySpill, liquidUp, propScale,
-  liquidEnergy, liquidWaves, restAnim, stepAnim, type PropAnim, type PropId, type PropSettings, type Spill,
+  liquidWaves, restAnim, stepAnim, type PropAnim, type PropId, type PropSettings, type Spill,
 } from "@/lib/mannequin/props";
 import { capacity, fullVolume, lowestRim, rimCrest, vesselProfile } from "@/lib/mannequin/liquid";
 import { apply as applyM, orientMatrix } from "@/lib/mannequin/model";
@@ -32,7 +32,7 @@ type Snap = { pose: Pose; hand: HandPose };
 import { DEFAULT_LIGHT, PALETTES, STYLES, defaultEmission, defaultMaterials, renderFrame, renderSprite, type StyleId } from "@/lib/mannequin/render";
 import LeftPanel from "@/components/LeftPanel";
 import { emptyOutfit, type ItemId, type Outfit } from "@/lib/mannequin/equipment";
-import { clothPositions, isCloth, motion, rigFor, simStep, toLocal } from "@/lib/mannequin/cloth";
+import { clothPositions, isCloth, rigFor, simStep, toLocal } from "@/lib/mannequin/cloth";
 
 const RESOLUTIONS = [16, 24, 32, 48, 64, 96, 128, 256];
 type Tool = "pose" | "move" | "rotate" | "pan";
@@ -40,7 +40,7 @@ const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: "pose", label: "Articular", key: "A", hint: "Arrastra una articulación para moverla · arrastra fuera de ellas para girar la cámara" },
   { id: "move", label: "Mover", key: "M", hint: "Arrastra para mover el maniquí" },
   { id: "rotate", label: "Rotar", key: "R", hint: "Arrastra para girar el maniquí (no la cámara; Shift: rotar en el plano)" },
-  { id: "pan", label: "Vista", key: "H", hint: "Arrastra para desplazar la vista" },
+  { id: "pan", label: "Vista", key: "H", hint: "Arrastra para encuadrar: lo que quede dentro del marco es lo que se exporta (Espacio, Alt o botón central: desplazar el lienzo)" },
 ];
 
 // Hueso inferior -> hueso superior de cada cadena IK.
@@ -78,9 +78,10 @@ type Drag =
   | { kind: "move"; sx: number; sy: number; ox: number; oy: number; oz: number }
   | {
       kind: "rotate"; target: Target; lx: number; ly: number; lt: number; vYaw: number; vPitch: number;
-      rawYaw: number; committed: boolean;
+      rawYaw: number; committed: boolean; fx?: boolean;
     }
   | { kind: "pan"; sx: number; sy: number; ox: number; oy: number }
+  | { kind: "frame"; sx: number; sy: number; t0: { x: number; y: number; z: number } }
   | { kind: "hbone"; id: HandBoneId }
   | { kind: "hjoy"; sx: number; sy: number; angle: number; swing: number; twist: number };
 
@@ -445,18 +446,18 @@ export default function Editor({ username }: { username: string }) {
     return null;
   };
 
-  // ---------- Física de la tela (mientras se mantiene el botón derecho, y después hasta que se asienta) ----------
+  // ---------- Física de la tela (solo mientras se mantiene el botón derecho; al soltar se congela) ----------
   const simInputs = useRef({ pose, preset, body, resolution, outfit, cloth, clothPose, propSet, propId });
   simInputs.current = { pose, preset, body, resolution, outfit, cloth, clothPose, propSet, propId };
-  type PhysState = { raf: number; last: number; settleFrom: number | null; calm: number; sim: Partial<Record<ItemId, { P: Float64Array; prev: Float64Array }>> };
+  type PhysState = { raf: number; last: number; sim: Partial<Record<ItemId, { P: Float64Array; prev: Float64Array }>> };
   const physRef = useRef<PhysState | null>(null);
 
   const startPhysics = () => {
-    if (physRef.current) { physRef.current.settleFrom = null; physRef.current.calm = 0; return; }
+    if (physRef.current) return;
     if (kind !== "humano") return; // la ropa (y su tela) solo la lleva el humanoide
     const items = simInputs.current.outfit.items.filter(isCloth);
     if (!items.length) return;
-    const st: PhysState = { raf: 0, last: performance.now(), settleFrom: null, calm: 0, sim: {} };
+    const st: PhysState = { raf: 0, last: performance.now(), sim: {} };
     physRef.current = st;
     setPhysics(true);
     const frame = (t: number) => {
@@ -465,7 +466,6 @@ export default function Editor({ username }: { username: string }) {
       const next: Partial<Record<ItemId, Float32Array>> = {};
       const dt = Math.min(1 / 30, Math.max(1 / 240, (t - st.last) / 1000));
       st.last = t;
-      let moving = 0;
       for (const item of o.items.filter(isCloth)) {
         const rig = rigFor(item, sk);
         if (!rig) continue;
@@ -477,33 +477,25 @@ export default function Editor({ username }: { username: string }) {
         }
         // Varios subpasos por fotograma para que la tela sea estable.
         for (let k = 0; k < 4; k++) simStep(rig, s.P, s.prev, dt / 4);
-        moving = Math.max(moving, motion(s.P, s.prev) / (rig.U * dt));
         next[item] = toLocal(p, rig.U, s.P);
       }
       setCloth((c) => ({ ...c, ...next }));
       setClothPose(p);
-      // Al soltar, la tela sigue cayendo hasta quedarse quieta (o 3 s como mucho).
-      if (st.settleFrom !== null) {
-        st.calm = moving < 0.05 ? st.calm + 1 : 0;
-        if (st.calm > 8 || t - st.settleFrom > 3000) { physRef.current = null; setPhysics(false); return; }
-      }
       st.raf = requestAnimationFrame(frame);
     };
     st.raf = requestAnimationFrame(frame);
   };
   // ---------- Animación de efectos (mientras se mantiene el botón derecho) ----------
   // La velocidad y la aceleración del objeto (al arrastrarlo) alimentan muelles: la llama se inclina y se estira,
-  // la pompa se deforma. Al soltar, los efectos se congelan en el fotograma actual, como la tela; el líquido, en
-  // cambio, sigue moviéndose (y las gotas cayendo) hasta calmarse.
+  // la pompa se deforma, el líquido hace olas. Al soltar, todo se congela en el fotograma actual, como la tela.
   type FxState = {
     raf: number; last: number; pos: { x: number; y: number; z: number } | null; vel: { x: number; y: number; z: number };
-    settleFrom: number | null; energy: number; drops: number;
   };
   const fxRef = useRef<FxState | null>(null);
   const startFx = () => {
-    if (fxRef.current) { fxRef.current.settleFrom = null; return; }
+    if (fxRef.current) return;
     if (kind !== "objeto" || !animated) return;
-    const st: FxState = { raf: 0, last: performance.now(), pos: null, vel: { x: 0, y: 0, z: 0 }, settleFrom: null, energy: 1, drops: 0 };
+    const st: FxState = { raf: 0, last: performance.now(), pos: null, vel: { x: 0, y: 0, z: 0 } };
     fxRef.current = st;
     const frame = (t: number) => {
       const dt = Math.min(1 / 30, Math.max(1 / 240, (t - st.last) / 1000));
@@ -519,12 +511,12 @@ export default function Editor({ username }: { username: string }) {
       const accel = { x: (vel.x - st.vel.x) / dt, y: (vel.y - st.vel.y) / dt, z: (vel.z - st.vel.z) / dt };
       st.pos = cur;
       st.vel = vel;
-      setPropAnim((a) => { const n = stepAnim(a, dt, vel, accel); st.energy = liquidEnergy(n) + Math.hypot(vel.x, vel.y, vel.z) * 0.05; return n; });
+      setPropAnim((a) => stepAnim(a, dt, vel, accel));
       // Gotas: caen con gravedad; al llegar al suelo salpican un poco y se suman a un charco, que se va extendiendo.
       // Gravedad algo más suave que la real (49 alturas de objeto/s²) para que el chorro se llegue a ver.
       const fy = floorY(p, res), g = DROP_G * S;
       setSpill((sp) => {
-        if (!sp.drops.length && !sp.puddles.some((pd) => (pd.age ?? 10) < 3)) { st.drops = 0; return sp; }
+        if (!sp.drops.length && !sp.puddles.some((pd) => (pd.age ?? 10) < 3)) return sp;
         let next: Spill = { drops: [], puddles: sp.puddles.map((pd) => ((pd.age ?? 10) < 3 ? { ...pd, age: (pd.age ?? 0) + dt } : pd)) };
         for (const d of sp.drops) {
           const v = { x: d.v.x * 0.995, y: d.v.y + g * dt, z: d.v.z * 0.995 };
@@ -541,20 +533,14 @@ export default function Editor({ username }: { username: string }) {
           }
           next = addPuddle(next, q.x, fy, q.z, vol, S, true);
         }
-        st.drops = next.drops.length;
         return next;
       });
-      // Al soltar: el líquido se sigue moviendo hasta calmarse (5 s como mucho); los demás efectos se congelan.
-      if (st.settleFrom !== null && (!liquid || (st.energy < 0.006 && st.drops === 0) || t - st.settleFrom > 5000)) { fxRef.current = null; return; }
       st.raf = requestAnimationFrame(frame);
     };
     st.raf = requestAnimationFrame(frame);
   };
-  const stopFx = () => {
-    if (!fxRef.current || fxRef.current.settleFrom !== null) return;
-    fxRef.current.settleFrom = performance.now();
-  };
-  /** Para la animación del todo (al cambiar de objeto o de modelo). */
+  /** Al soltar, todo se congela en el fotograma actual: la llama, el oleaje y las gotas que estén en el aire. */
+  const stopFx = () => killFx();
   const killFx = () => {
     if (!fxRef.current) return;
     cancelAnimationFrame(fxRef.current.raf);
@@ -626,10 +612,13 @@ export default function Editor({ username }: { username: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, propId, pose.yaw, pose.pitch, pose.rotation, propAnim, propSet.fill, propSet.cork]);
 
-  /** Deja de mover la tela con el ratón; la simulación continúa hasta que la tela se asienta. */
+  /** Deja de simular la tela: se queda congelada tal como estaba.  */
   const stopPhysics = () => {
-    if (!physRef.current || physRef.current.settleFrom !== null) return;
-    physRef.current.settleFrom = performance.now();
+    // Al soltar, la tela se queda exactamente como estaba en ese instante (aunque esté en el aire).
+    if (!physRef.current) return;
+    cancelAnimationFrame(physRef.current.raf);
+    physRef.current = null;
+    setPhysics(false);
   };
   useEffect(() => () => { if (physRef.current) cancelAnimationFrame(physRef.current.raf); }, []);
 
@@ -642,6 +631,8 @@ export default function Editor({ username }: { username: string }) {
   const clampPitch = (p: number) => normAngle(p);
 
   /** Cambia la orientación de la cámara o del personaje. */
+  /** Punto del mundo en el centro del marco. */
+  const frameTarget = () => camera.target ?? { x: resolution / 2, y: resolution / 2, z: 0 };
   const setOrient = (target: Target, fn: (o: Orientation) => Partial<Orientation>) => {
     if (target === "camera") setCamera((c) => ({ ...c, ...fn(c) }));
     else setPose((p) => ({ ...p, ...fn(p) }));
@@ -750,18 +741,25 @@ export default function Editor({ username }: { username: string }) {
     });
 
     // Botón derecho: mover el maniquí con la física de la tela activa (al soltar, la tela se queda así).
+    // Si ya se estaba girando con el izquierdo, el giro sigue con la física activa.
     if (e.button === 2) {
       startPhysics();
       startFx();
+      if (dragRef.current?.kind === "rotate") dragRef.current.fx = true;
       if (!dragRef.current) {
         commit();
         startDrag({ kind: "move", sx: x, sy: y, ox: pose.x, oy: pose.y, oz: pose.z ?? 0 });
       }
       return;
     }
-    // Desplazar la vista: botón central, Alt, Espacio o herramienta Vista.
-    if (e.button === 1 || tool === "pan" || e.altKey || spaceRef.current) {
+    // Desplazar el lienzo: botón central, Alt o Espacio.
+    if (e.button === 1 || e.altKey || spaceRef.current) {
       startDrag({ kind: "pan", sx: x, sy: y, ox: view.panX, oy: view.panY });
+      return;
+    }
+    // Herramienta Vista: mover el encuadre (qué parte de la escena queda dentro del marco).
+    if (tool === "pan") {
+      startDrag({ kind: "frame", sx: x, sy: y, t0: frameTarget() });
       return;
     }
     const moveDrag = (): Drag => ({ kind: "move", sx: x, sy: y, ox: pose.x, oy: pose.y, oz: pose.z ?? 0 });
@@ -823,9 +821,16 @@ export default function Editor({ username }: { username: string }) {
     canvasRef.current!.style.cursor = cursorFor(x, y);
     // Botón derecho pulsado mientras se arrastra con el izquierdo: física activa solo mientras se mantenga.
     if (e.buttons & 2) { startPhysics(); startFx(); } else { stopPhysics(); stopFx(); }
+    // Girando con el botón derecho: al soltarlo se congela todo y deja de girar (aunque siga pulsado el izquierdo).
+    if (d?.kind === "rotate" && d.fx && !(e.buttons & 2)) { dragRef.current = null; setDragging(null); return; }
     if (!d) return;
+    if (d.kind === "rotate" && e.buttons & 2) d.fx = true;
     if (d.kind === "pan") {
       setView((v) => ({ ...v, panX: Math.round(d.ox + x - d.sx), panY: Math.round(d.oy + y - d.sy) }));
+    } else if (d.kind === "frame") {
+      // Arrastrar a la derecha lleva la escena a la derecha dentro del marco: el punto de mira va al revés.
+      const w = viewToWorld(camera, { x: (x - d.sx) / view.zoom, y: (y - d.sy) / view.zoom, z: 0 });
+      setCamera((c) => ({ ...c, target: { x: d.t0.x - w.x, y: d.t0.y - w.y, z: d.t0.z - w.z } }));
     } else if (d.kind === "move") {
       // Se mueve en el plano de la pantalla: el desplazamiento se pasa a coordenadas del mundo.
       const w = viewToWorld(camera, { x: (x - d.sx) / view.zoom, y: (y - d.sy) / view.zoom, z: 0 });
@@ -934,8 +939,9 @@ export default function Editor({ username }: { username: string }) {
     const d = dragRef.current;
     dragRef.current = null;
     setDragging(null);
-    // Inercia: si se suelta en movimiento, el giro continúa y frena suavemente.
-    if (d?.kind === "rotate" && performance.now() - d.lt < 70 && Math.hypot(d.vYaw, d.vPitch) > 0.6) {
+    // Inercia: si se suelta en movimiento, el giro continúa y frena suavemente. Si se giraba con el botón derecho
+    // (física activa), no: se queda congelado en ese instante, igual que al moverlo.
+    if (d?.kind === "rotate" && !d.fx && performance.now() - d.lt < 70 && Math.hypot(d.vYaw, d.vPitch) > 0.6) {
       startInertia(d.target, d.vYaw * 0.7, d.vPitch * 0.7);
     }
     const { x, y } = local(e);
@@ -1002,6 +1008,7 @@ export default function Editor({ username }: { username: string }) {
   // ---------- Acciones ----------
   const changeResolution = (res: number) => {
     const k = res / resolution;
+    setCamera((c) => (c.target ? { ...c, target: { x: c.target.x * k, y: c.target.y * k, z: c.target.z * k } } : c));
     setPose((p) => ({ ...p, x: p.x * k, y: p.y * k, z: (p.z ?? 0) * k }));
     setPast([]); setFuture([]);
     setSpill(emptySpill());
@@ -1217,7 +1224,7 @@ export default function Editor({ username }: { username: string }) {
                     <p className="muted small">
                       El líquido siempre queda horizontal: inclina el recipiente (Rotar) y, si está abierto, se derrama por el borde.
                       Con el botón derecho (arrastrando o girando) se agita: hace olas, salpica por el borde si está muy lleno y las
-                      gotas forman charcos. Al soltar, sigue moviéndose hasta calmarse.
+                      gotas forman charcos. Al soltar se congela: las gotas se quedan suspendidas en el aire.
                     </p>
                   </>
                 )}
@@ -1233,7 +1240,7 @@ export default function Editor({ username }: { username: string }) {
                 </div>
                 {animated && (
                   <p className="muted small">
-                    Mantén el botón derecho y arrastra para animarlo{propId === "llama" ? " (la llama se inclina y se estira con el movimiento)" : propId === "burbuja" ? " (la pompa se deforma)" : propId === "rayo" ? " (cada descarga es distinta)" : " (el líquido hace olas)"}{PROP_BY_ID[propId].liquid ? "; al soltar, el líquido se va calmando." : "; al soltar se queda en ese fotograma."}
+                    Mantén el botón derecho y arrastra para animarlo{propId === "llama" ? " (la llama se inclina y se estira con el movimiento)" : propId === "burbuja" ? " (la pompa se deforma)" : propId === "rayo" ? " (cada descarga es distinta)" : " (el líquido hace olas)"}; al soltar se queda en ese fotograma.
                   </p>
                 )}
               </div>
@@ -1338,7 +1345,7 @@ export default function Editor({ username }: { username: string }) {
 
           <section>
             <h3>Cámara</h3>
-            <p className="muted">Gira toda la escena alrededor del centro del marco. La luz se queda fija en el mundo: al girar la cámara ves el lado iluminado desde otro ángulo; al girar el maniquí, cambia qué lado suyo recibe la luz.</p>
+            <p className="muted">Gira toda la escena alrededor del centro del encuadre (muévelo con la herramienta Vista). La luz se queda fija en el mundo: al girar la cámara ves el lado iluminado desde otro ángulo; al girar el maniquí, cambia qué lado suyo recibe la luz.</p>
             <Slider label="Giro" value={toDeg(camera.yaw)} min={-180} max={180} step={1} unit="°" def={0}
               onChange={(v) => setCamera((c) => ({ ...c, yaw: (v * Math.PI) / 180 }))} />
             <Slider label="Inclinación" value={toDeg(camera.pitch)} min={-180} max={180} step={1} unit="°" def={0}
@@ -1346,6 +1353,7 @@ export default function Editor({ username }: { username: string }) {
             <Slider label="Rotación" value={toDeg(camera.rotation)} min={-180} max={180} step={1} unit="°" def={0}
               onChange={(v) => setCamera((c) => ({ ...c, rotation: (v * Math.PI) / 180 }))} />
             <button className="btn wide" onClick={() => animateTo("camera", 0, 0, 0)}>Cámara de frente</button>
+            <button className="btn wide" disabled={!camera.target} onClick={() => setCamera((c) => ({ ...c, target: undefined }))} title="Vuelve a centrar el marco en su posición original">Centrar encuadre</button>
           </section>
 
           <section>

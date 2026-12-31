@@ -5,8 +5,8 @@
 // - La gravedad siempre actúa en el mundo: la tela cae hacia el suelo (a los pies del maniquí) sea cual sea
 //   la pose, y se apoya en un suelo a la altura del punto más bajo del cuerpo.
 // - Sin estado guardado, la tela se deja caer (drape) desde su forma inicial cada vez que cambia la pose.
-// - Con el botón derecho se simula con inercia (simStep); al soltar sigue cayendo hasta asentarse y se guarda
-//   en coordenadas locales del personaje (toLocal). Esa forma guardada también vuelve a caer con la gravedad.
+// - Con el botón derecho se simula con inercia (simStep); al soltar se queda tal cual (congelada) y se guarda
+//   en coordenadas locales del personaje (toLocal). Si luego cambia la postura, esa forma vuelve a caer.
 
 import { BONE_BY_ID, apply, orientMatrix, type BoneId, type Pose, type Skeleton, type Vec3 } from "./model";
 import type { ItemId } from "./equipment";
@@ -75,11 +75,13 @@ export function rigFor(item: ItemId, sk: Skeleton): ClothRig | null {
   let thetas: number[], wrap = false;
   let pinnedRows: ((th: number) => Vec3)[];
   let freeRows: number, freeLen: number, flare: number;
+  /** Rigidez a la flexión: baja = cae y se pliega como tela fina; alta = mantiene el vuelo (falda). */
+  let bend = 0.2;
 
   switch (item) {
     case "gabardina": {
       const gap = 16; // abertura delantera (grados a cada lado)
-      thetas = Array.from({ length: 19 }, (_, i) => (-90 + gap + ((360 - 2 * gap) * i) / 18) * DEG);
+      thetas = Array.from({ length: 27 }, (_, i) => (-90 + gap + ((360 - 2 * gap) * i) / 26) * DEG);
       pinnedRows = [
         yoke,
         (th) => ring("chest", 0.62, th),
@@ -92,7 +94,7 @@ export function rigFor(item: ItemId, sk: Skeleton): ClothRig | null {
     }
     case "tunica": {
       wrap = true;
-      thetas = Array.from({ length: 20 }, (_, i) => (-90 + (360 * i) / 20) * DEG);
+      thetas = Array.from({ length: 28 }, (_, i) => (-90 + (360 * i) / 28) * DEG);
       pinnedRows = [
         yoke,
         (th) => ring("chest", 0.62, th),
@@ -106,18 +108,18 @@ export function rigFor(item: ItemId, sk: Skeleton): ClothRig | null {
     case "falda": {
       // Sujeta a la cintura y la cadera; el vuelo cae libre hasta la rodilla.
       wrap = true;
-      thetas = Array.from({ length: 20 }, (_, i) => (-90 + (360 * i) / 20) * DEG);
+      thetas = Array.from({ length: 32 }, (_, i) => (-90 + (360 * i) / 32) * DEG);
       pinnedRows = [(th) => ring("spine", 0.32, th, 1.16, 1.2), (th) => ring("spine", 0.1, th, 1.24, 1.36)];
-      freeRows = 4; freeLen = k.boneLen("thighL") * 0.78; flare = 0.55;
+      freeRows = 4; freeLen = k.boneLen("thighL") * 0.78; flare = 0.7; bend = 0.32;
       break;
     }
     case "capa": {
       // Cubre la espalda y los hombros; solo la línea de hombros va sujeta.
-      thetas = Array.from({ length: 15 }, (_, i) => (-25 + (230 * i) / 14) * DEG);
+      thetas = Array.from({ length: 25 }, (_, i) => (-25 + (230 * i) / 24) * DEG);
       pinnedRows = [(th) => yoke(th)];
       freeRows = 10;
       freeLen = k.boneLen("chest") + k.boneLen("spine") + k.boneLen("thighL") + k.boneLen("shinL") * 0.55;
-      flare = 0.35;
+      flare = 0.35; bend = 0.13;
       break;
     }
     default:
@@ -135,9 +137,16 @@ export function rigFor(item: ItemId, sk: Skeleton): ClothRig | null {
     for (let r = 0; r < pinnedRows.length; r++) { set(r * cols + c, pinnedRows[r](thetas[c])); pinned[r * cols + c] = 1; }
     const base = get(lastPinned * cols + c);
     const out = norm(sub(base, add(hipC, mulV(down, dot(sub(base, hipC), down)))));
+    // Pliegues: la tela que cuelga tiene más vuelo que donde va sujeta, y ese sobrante forma ondas verticales
+    // que se abren hacia el bajo (cada una algo distinta, para que no parezca un acordeón).
+    const ph = (c / 6) * Math.PI * 2 + Math.sin(c * 1.1) * 0.5;
+    const depth = 0.75 + 0.5 * Math.abs(Math.sin(c * 2.3 + 0.4));
     for (let f = 1; f <= freeRows; f++) {
       const s = f / freeRows;
-      set((lastPinned + f) * cols + c, add(base, add(mulV(down, freeLen * s), mulV(out, freeLen * flare * s * 0.5))));
+      const fold = Math.sin(ph) * freeLen * 0.055 * depth * Math.min(1, s * 1.6);
+      // El bajo no es recto: unas columnas cuelgan algo más que otras.
+      const hem = s === 1 ? freeLen * 0.025 * Math.sin(c * 1.3 + 0.8) : 0;
+      set((lastPinned + f) * cols + c, add(base, add(mulV(down, freeLen * s + hem), mulV(out, freeLen * flare * s * 0.5 + fold))));
     }
   }
 
@@ -148,13 +157,13 @@ export function rigFor(item: ItemId, sk: Skeleton): ClothRig | null {
   const cMax = wrap ? cols : cols - 1;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cMax; c++) addPair(idx(r, c), idx(r, c + 1), 1);
-    if (wrap || cols > 2) for (let c = 0; c < (wrap ? cols : cols - 2); c++) addPair(idx(r, c), idx(r, c + 2), 0.35);
+    if (wrap || cols > 2) for (let c = 0; c < (wrap ? cols : cols - 2); c++) addPair(idx(r, c), idx(r, c + 2), bend);
   }
   for (let r = 0; r < rows - 1; r++) {
     for (let c = 0; c < cols; c++) addPair(idx(r, c), idx(r + 1, c), 1);
     for (let c = 0; c < cMax; c++) { addPair(idx(r, c), idx(r + 1, c + 1), 0.6); addPair(idx(r, c + 1), idx(r + 1, c), 0.6); }
   }
-  for (let r = 0; r < rows - 2; r++) for (let c = 0; c < cols; c++) addPair(idx(r, c), idx(r + 2, c), 0.3);
+  for (let r = 0; r < rows - 2; r++) for (let c = 0; c < cols; c++) addPair(idx(r, c), idx(r + 2, c), bend * 1.2);
   const cons = new Int32Array(pairs);
   const L = new Float64Array(cons.length / 2);
   for (let i = 0; i < L.length; i++) L[i] = len(sub(get(cons[i * 2]), get(cons[i * 2 + 1])));
@@ -323,10 +332,11 @@ export function motion(P: Float64Array, prev: Float64Array) {
   return m;
 }
 
-/** ¿Misma postura (ángulos y orientación)? La posición no importa: la tela se guarda en coordenadas locales. */
+/** ¿Misma postura (ángulos, inclinación y giro en el plano)? La posición y el giro sobre la vertical no importan: la tela se guarda en coordenadas locales. */
 export function samePosture(a: Pose, b: Pose) {
   const eq = (x: Record<string, number>, y: Record<string, number>) => Object.keys(x).every((k) => Math.abs(x[k] - (y[k] ?? 0)) < 1e-6);
-  return Math.abs(a.yaw - b.yaw) < 1e-6 && Math.abs(a.pitch - b.pitch) < 1e-6 && Math.abs(a.rotation - b.rotation) < 1e-6
+  // El giro (yaw) es alrededor de la vertical: no cambia hacia dónde cae la tela respecto al cuerpo.
+  return Math.abs(a.pitch - b.pitch) < 1e-6 && Math.abs(a.rotation - b.rotation) < 1e-6
     && eq(a.angles, b.angles) && eq(a.swing, b.swing) && eq(a.twist ?? {}, b.twist ?? {});
 }
 

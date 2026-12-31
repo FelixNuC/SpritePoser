@@ -303,8 +303,11 @@ export type Skeleton = {
 
 /** Orientación (giro, inclinación, rotación). La usan tanto el personaje como la cámara. */
 export type Orientation = { yaw: number; pitch: number; rotation: number };
-/** Cámara de la escena: gira alrededor del centro del marco. Es común a todos los personajes. */
-export type Camera = Orientation;
+/**
+ * Cámara de la escena, común a todos los personajes. `target`: punto del mundo que queda en el centro del marco
+ * (el encuadre); la cámara gira alrededor de él. Sin él, el centro del marco.
+ */
+export type Camera = Orientation & { target?: Vec3 };
 export const defaultCamera = (): Camera => ({ yaw: 0, pitch: 0, rotation: 0 });
 
 export function orientMatrix(o: Orientation): Mat3 {
@@ -322,8 +325,8 @@ export const viewToWorld = (cam: Camera, v: Vec3) => apply(transpose(orientMatri
 const pivotOf = (resolution: number): Vec3 => ({ x: resolution / 2, y: resolution / 2, z: 0 });
 /** Posición en pantalla (píxeles del sprite) de un punto del mundo. */
 export function projectPoint(cam: Camera, p: Vec3, resolution: number): Vec3 {
-  const c = pivotOf(resolution);
-  const v = worldToView(cam, { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z });
+  const c = pivotOf(resolution), t = cam.target ?? c;
+  const v = worldToView(cam, { x: p.x - t.x, y: p.y - t.y, z: p.z - t.z });
   return { x: v.x + c.x, y: v.y + c.y, z: v.z + c.z };
 }
 
